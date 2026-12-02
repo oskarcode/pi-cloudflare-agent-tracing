@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 1,
-  "mode": "incident",
+  "schemaVersion": 2,
+  "kind": "pi-agent-trace",
   "title": "Checkout agent incident",
   "generatedAt": "2026-12-02T17:30:00Z",
   "verdict": {
@@ -9,6 +9,7 @@
     "summary": "Requests recovered after a bounded model-provider failure, but two submissions were cancelled."
   },
   "scope": {
+    "level": "service",
     "worker": "checkout-agent",
     "environment": "production",
     "deployment": "version-id",
@@ -57,9 +58,7 @@
     "score": 100,
     "semanticEvidence": "unavailable",
     "summary": "Deterministic checks passed; semantic request content was not inspected.",
-    "checks": [
-      { "name": "submission settled", "passed": true, "evidence": "E3" }
-    ]
+    "checks": [{ "name": "submission settled", "passed": true, "evidence": "E3" }]
   },
   "durableState": [
     {

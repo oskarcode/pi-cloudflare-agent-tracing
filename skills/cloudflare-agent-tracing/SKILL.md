@@ -4,7 +4,7 @@ description: Investigate instrumented Pi Durable applications on Cloudflare usin
 compatibility: Requires Node.js 22+, the pi-cloudflare-agent-tracing runtime dependency wired into every production Harness.open(), Workers tracing enabled, and Cloudflare available through the official MCP.
 metadata:
   author: oskarcode
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
 # Cloudflare agent tracing
@@ -15,7 +15,15 @@ Resolve relative paths in this skill against the directory containing this `SKIL
 
 ## Inputs
 
-Interpret the first argument as one of `trace`, `health`, `cost`, `evaluate`, or `incident`. The rest identifies a Worker, request/Ray/trace/conversation/submission ID, deployment, or bounded time range. `--html` requests a saved human-review bundle and is not part of the target. If the target is ambiguous, profile the local project before asking one focused question.
+Treat the arguments as one target plus optional controls. A target can be a Worker, request/Ray/trace/submission/task/conversation ID, deployment, or bounded time range. `--html` requests a saved human-review bundle. `--scope turn|thread|service` overrides automatic scope selection. If the target is ambiguous, profile the local project before asking one focused question.
+
+Infer one report scope:
+
+- **turn** — one request, trace, submission, or task and its nested Pi work;
+- **thread** — related turns for one conversation;
+- **service** — one Worker or deployment over a bounded time window.
+
+Use the narrowest scope supported by exact identifiers. A Worker plus time range is `service`; a conversation is `thread`; request, Ray, trace, submission, and task IDs are `turn`. Never make the user choose separate health, cost, evaluation, or incident modes.
 
 ## Start locally
 
@@ -47,42 +55,35 @@ Prefer exact joins in this order: trace ID, Ray ID, deployment/version ID, reque
 
 For Dynamic Workers, inspect dispatcher and dispatched Worker separately and verify propagation. For Durable Objects, inspect RPC/invocation evidence and bounded application diagnostics. Never invent or expose arbitrary remote SQL or transcript endpoints.
 
-## Modes
+## Unified trace analysis
 
-### Trace
+Produce one report from the same correlated evidence. Every report includes the sections below when evidence exists and marks unavailable sections explicitly.
 
-Reconstruct only evidence-backed stages: edge request, Worker, Durable Object/RPC, Pi submission or task, model call, tools/subrequests, storage/commit, and streaming. Mark absent stages as unavailable.
+### Execution path
 
-### Health
+Reconstruct edge request, Worker, Durable Object/RPC, Pi submission or task, model calls, tools/subrequests, storage/commit, recovery, and streaming. Preserve parent-child relationships; label timestamp-only joins as inferences.
 
-Measure outcomes, exceptions, cancellations, latency, CPU/wall time, deployment boundaries, authorization failures, task faults, retries, recovery, and alarm gaps. Distinguish successful Pi Durable recovery from terminal failure.
+### Reliability and performance
 
-### Cost
+Measure outcomes, exceptions, cancellations, latency, CPU/wall time, deployment boundaries, authorization failures, task faults, retries, recovery, and alarm gaps. Distinguish successful Pi Durable recovery from terminal failure and identify the largest evidenced bottleneck.
 
-Use provider- or Pi-reported token and `cost.total` data when present. Label catalog estimates separately. Never present a precise total from sampled or incomplete telemetry.
+### Usage and cost
 
-### Evaluate
+Use provider- or Pi-reported tokens and `cost.total` when present. Label catalog estimates separately. Never present a precise total from sampled or incomplete telemetry.
 
-Tracing cannot establish semantic fulfillment by itself. Normalize deterministic evidence and run:
+### Outcome and fulfillment
+
+Tracing cannot establish semantic fulfillment by itself. For an exact turn with normalized evidence, run:
 
 ```bash
 node <skill-directory>/scripts/evaluate.mjs /tmp/agent-evaluation.json
 ```
 
-Use `references/evaluation-input.example.json` as the content-free contract. Check:
+Use `references/evaluation-input.example.json` as the content-free contract. Check settlement, final committed answer, required tools, required durable effects, explicit constraints, and terminal failures. Only use semantic evidence when the user authorized content inspection and an existing authorized application path provides it. Otherwise report `indeterminate` when appropriate.
 
-- submission settled `done`, not `unanswered`;
-- final committed answer exists;
-- required tools succeeded;
-- required durable side effects exist;
-- explicit constraints were met;
-- no terminal failure invalidated the outcome.
+### Anomalies and improvements
 
-Only use semantic evidence when the user authorized content inspection and an existing authorized application path provides it. If semantic evidence is unavailable, return `indeterminate` when appropriate.
-
-### Incident
-
-Combine bounded trace and health evidence into a timeline, impact statement, recovery assessment, and prioritized recommendations. Do not perform repairs.
+Explain errors, retries, recovery, user impact, and prioritized evidence-linked improvements. Do not perform repairs. An ordinary successful trace still includes a short anomaly section stating what was checked.
 
 ## Optional application evidence
 
@@ -128,9 +129,9 @@ Distinguish observations from hypotheses. Every conclusion must name its evidenc
 Always return the concise report in the conversation. When the command includes `--html`, or the user asks to save the report:
 
 1. Create `.pi/agent-tracing-reports/` under the target project.
-2. Use one collision-resistant basename: `<UTC timestamp>-<mode>-<safe target slug>`.
+2. Use one collision-resistant basename: `<UTC timestamp>-pi-trace-<safe target slug>`.
 3. Write the concise Markdown report to `<basename>.md`.
-4. Write normalized, content-free JSON to `<basename>.json` using `references/report.example.json` as the schema example. Use `schemaVersion: 1` and the current mode. Omit unavailable sections rather than inventing values.
+4. Write normalized, content-free JSON to `<basename>.json` using `references/report.example.json` as the schema example. Use `schemaVersion: 2`, `kind: "pi-agent-trace"`, and the resolved `scope.level`. Omit unavailable sections rather than inventing values.
 5. Render the standalone HTML report:
 
 ```bash
@@ -141,4 +142,4 @@ node <skill-directory>/scripts/render-report.mjs \
 
 6. Return all three paths and state that the HTML contains the same bounded evidence, not additional private data.
 
-The HTML renderer supports every report mode, is printable, embeds no remote assets, applies a restrictive content security policy, and escapes all report values. Never put prompts, answers, thinking, tool arguments/results, credentials, headers, attachment contents, or raw transcript text in any report format. Recommend ignoring `.pi/agent-tracing-reports/` in Git.
+The HTML renderer presents the unified trace, is printable, embeds no remote assets, applies a restrictive content security policy, and escapes all report values. Never put prompts, answers, thinking, tool arguments/results, credentials, headers, attachment contents, or raw transcript text in any report format. Recommend ignoring `.pi/agent-tracing-reports/` in Git.

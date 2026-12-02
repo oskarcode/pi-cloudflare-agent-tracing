@@ -3,7 +3,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const MODES = new Set(["trace", "health", "cost", "evaluate", "incident"]);
+const REPORT_KIND = "pi-agent-trace";
+const SCOPE_LEVELS = new Set(["turn", "thread", "service"]);
 const MAX_INPUT_BYTES = 2_000_000;
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
@@ -26,12 +27,13 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
 
 export function renderReportHtml(report) {
   validateReport(report);
-  const mode = report.mode;
+  const scope = asObject(report.scope);
+  const level = text(scope.level, "service");
   const verdict = asObject(report.verdict);
   const verdictLabel = text(verdict.label, "Indeterminate");
   const confidence = text(verdict.confidence, "not stated");
   const generatedAt = text(report.generatedAt, new Date().toISOString());
-  const title = text(report.title, `${capitalize(mode)} report`);
+  const title = text(report.title, "Pi agent trace");
   const sections = [
     renderScope(report.scope),
     renderMetrics(report.metrics),
@@ -64,7 +66,7 @@ export function renderReportHtml(report) {
 <body>
 <main>
 <header class="hero">
-<p class="eyebrow">${escapeHtml(mode)} · Cloudflare agent tracing</p>
+<p class="eyebrow">${escapeHtml(level)} · Pi agent trace</p>
 <h1>${escapeHtml(title)}</h1>
 <p class="subtitle">${escapeHtml(text(verdict.summary, "Evidence-backed report for human review."))}</p>
 <div class="hero-grid">
@@ -82,53 +84,81 @@ ${sections.join("\n")}
 }
 
 export function validateReport(report) {
-  if (!report || typeof report !== "object" || Array.isArray(report)) throw new Error("Report must be a JSON object");
-  if (!MODES.has(report.mode)) throw new Error(`Report mode must be one of: ${[...MODES].join(", ")}`);
-  if (report.schemaVersion !== undefined && report.schemaVersion !== 1) throw new Error("Unsupported report schemaVersion");
+  if (!report || typeof report !== "object" || Array.isArray(report))
+    throw new Error("Report must be a JSON object");
+  if (report.kind !== REPORT_KIND) throw new Error(`Report kind must be ${REPORT_KIND}`);
+  if (report.schemaVersion !== 2) throw new Error("Unsupported report schemaVersion");
+  const level = asObject(report.scope).level;
+  if (!SCOPE_LEVELS.has(level))
+    throw new Error(`Report scope.level must be one of: ${[...SCOPE_LEVELS].join(", ")}`);
 }
 
 function renderScope(scopeValue) {
   const scope = asObject(scopeValue);
   const entries = [
-    ["Worker", scope.worker], ["Environment", scope.environment], ["Deployment", scope.deployment],
-    ["Target", scope.target], ["Start UTC", scope.startUtc], ["End UTC", scope.endUtc],
+    ["Level", scope.level],
+    ["Worker", scope.worker],
+    ["Environment", scope.environment],
+    ["Deployment", scope.deployment],
+    ["Target", scope.target],
+    ["Start UTC", scope.startUtc],
+    ["End UTC", scope.endUtc],
   ].filter(([, value]) => present(value));
   if (!entries.length) return "";
-  return section("Scope", `<div class="scope-grid">${entries.map(([label, value]) => `<div class="scope-item"><span class="label">${escapeHtml(label)}</span><span class="value mono">${escapeHtml(text(value))}</span></div>`).join("")}</div>`);
+  return section(
+    "Scope",
+    `<div class="scope-grid">${entries.map(([label, value]) => `<div class="scope-item"><span class="label">${escapeHtml(label)}</span><span class="value mono">${escapeHtml(text(value))}</span></div>`).join("")}</div>`,
+  );
 }
 
 function renderMetrics(metrics) {
   if (!Array.isArray(metrics) || metrics.length === 0) return "";
-  const cards = metrics.slice(0, 50).map((metric) => {
-    const item = asObject(metric);
-    const value = [text(item.value, "—"), text(item.unit)].filter(Boolean).join(" ");
-    return `<div class="stat"><span class="label">${escapeHtml(text(item.label, "Metric"))}</span><span class="value ${statusClass(item.status)}">${escapeHtml(value)}</span>${present(item.detail) ? `<span class="count">${escapeHtml(text(item.detail))}</span>` : ""}</div>`;
-  }).join("");
+  const cards = metrics
+    .slice(0, 50)
+    .map((metric) => {
+      const item = asObject(metric);
+      const value = [text(item.value, "—"), text(item.unit)].filter(Boolean).join(" ");
+      return `<div class="stat"><span class="label">${escapeHtml(text(item.label, "Metric"))}</span><span class="value ${statusClass(item.status)}">${escapeHtml(value)}</span>${present(item.detail) ? `<span class="count">${escapeHtml(text(item.detail))}</span>` : ""}</div>`;
+    })
+    .join("");
   return section("Key metrics", `<div class="metric-grid">${cards}</div>`, metrics.length);
 }
 
 function renderRequestPath(items) {
   if (!Array.isArray(items) || items.length === 0) return "";
-  const timeline = items.slice(0, 100).map((entry) => {
-    const item = asObject(entry);
-    return `<div class="timeline-item"><span class="dot"></span><h3>${escapeHtml(text(item.stage, "Stage"))} <span class="${statusClass(item.status)}">${escapeHtml(text(item.status))}</span></h3>${present(item.detail) ? `<p>${escapeHtml(text(item.detail))}</p>` : ""}<div class="meta">${chips([item.timestampUtc, duration(item.durationMs), ...array(item.evidenceIds)])}</div></div>`;
-  }).join("");
+  const timeline = items
+    .slice(0, 100)
+    .map((entry) => {
+      const item = asObject(entry);
+      return `<div class="timeline-item"><span class="dot"></span><h3>${escapeHtml(text(item.stage, "Stage"))} <span class="${statusClass(item.status)}">${escapeHtml(text(item.status))}</span></h3>${present(item.detail) ? `<p>${escapeHtml(text(item.detail))}</p>` : ""}<div class="meta">${chips([item.timestampUtc, duration(item.durationMs), ...array(item.evidenceIds)])}</div></div>`;
+    })
+    .join("");
   return section("Request path", `<div class="timeline">${timeline}</div>`, items.length);
 }
 
 function renderFailures(items) {
   if (!Array.isArray(items) || items.length === 0) return "";
-  return section("Failures and recovery", `<div class="cards">${items.slice(0, 100).map((entry) => {
-    const item = asObject(entry);
-    return `<article class="card"><h3 class="${statusClass(item.severity)}">${escapeHtml(text(item.title, "Failure"))}</h3>${paragraph(item.detail)}${present(item.recovery) ? `<p><strong>Recovery:</strong> ${escapeHtml(text(item.recovery))}</p>` : ""}<div class="meta">${chips([item.severity, item.status, ...array(item.evidenceIds)])}</div></article>`;
-  }).join("")}</div>`, items.length);
+  return section(
+    "Failures and recovery",
+    `<div class="cards">${items
+      .slice(0, 100)
+      .map((entry) => {
+        const item = asObject(entry);
+        return `<article class="card"><h3 class="${statusClass(item.severity)}">${escapeHtml(text(item.title, "Failure"))}</h3>${paragraph(item.detail)}${present(item.recovery) ? `<p><strong>Recovery:</strong> ${escapeHtml(text(item.recovery))}</p>` : ""}<div class="meta">${chips([item.severity, item.status, ...array(item.evidenceIds)])}</div></article>`;
+      })
+      .join("")}</div>`,
+    items.length,
+  );
 }
 
 function renderLatency(value) {
   const latency = asObject(value);
   const metrics = array(latency.metrics);
   if (!present(latency.summary) && metrics.length === 0) return "";
-  return section("Latency", `${paragraph(latency.summary)}${renderSimpleTable(metrics, ["label", "value", "unit", "source"])}`);
+  return section(
+    "Latency",
+    `${paragraph(latency.summary)}${renderSimpleTable(metrics, ["label", "value", "unit", "source"])}`,
+  );
 }
 
 function renderCost(value) {
@@ -137,9 +167,19 @@ function renderCost(value) {
   if (!present(cost.total) && !present(cost.summary) && items.length === 0) return "";
   const overview = `<div class="scope-grid">${[
     ["Total", [text(cost.currency), text(cost.total)].filter(Boolean).join(" ")],
-    ["Source", cost.source], ["Completeness", cost.completeness],
-  ].filter(([, item]) => present(item)).map(([label, item]) => `<div class="scope-item"><span class="label">${escapeHtml(label)}</span><span class="value">${escapeHtml(text(item))}</span></div>`).join("")}</div>`;
-  return section("Cost", `${paragraph(cost.summary)}${overview}${renderSimpleTable(items, ["label", "model", "tokens", "cost", "source"])}`);
+    ["Source", cost.source],
+    ["Completeness", cost.completeness],
+  ]
+    .filter(([, item]) => present(item))
+    .map(
+      ([label, item]) =>
+        `<div class="scope-item"><span class="label">${escapeHtml(label)}</span><span class="value">${escapeHtml(text(item))}</span></div>`,
+    )
+    .join("")}</div>`;
+  return section(
+    "Cost",
+    `${paragraph(cost.summary)}${overview}${renderSimpleTable(items, ["label", "model", "tokens", "cost", "source"])}`,
+  );
 }
 
 function renderFulfillment(value) {
@@ -147,39 +187,86 @@ function renderFulfillment(value) {
   const checks = array(fulfillment.checks);
   if (!present(fulfillment.verdict) && checks.length === 0) return "";
   const header = `<div class="scope-grid">${[
-    ["Verdict", fulfillment.verdict], ["Score", fulfillment.score], ["Semantic evidence", fulfillment.semanticEvidence],
-  ].filter(([, item]) => present(item)).map(([label, item]) => `<div class="scope-item"><span class="label">${escapeHtml(label)}</span><span class="value ${statusClass(item)}">${escapeHtml(text(item))}</span></div>`).join("")}</div>`;
-  const rows = checks.length ? `<div class="table-wrap"><table><thead><tr><th>Check</th><th>Result</th><th>Evidence</th></tr></thead><tbody>${checks.slice(0, 100).map((entry) => { const item = asObject(entry); const passed = item.passed === true; return `<tr><td>${escapeHtml(text(item.name, "Check"))}</td><td><span class="check ${passed ? "pass" : "fail"}">${passed ? "Passed" : "Failed"}</span></td><td>${escapeHtml(text(item.evidence, "—"))}</td></tr>`; }).join("")}</tbody></table></div>` : "";
+    ["Verdict", fulfillment.verdict],
+    ["Score", fulfillment.score],
+    ["Semantic evidence", fulfillment.semanticEvidence],
+  ]
+    .filter(([, item]) => present(item))
+    .map(
+      ([label, item]) =>
+        `<div class="scope-item"><span class="label">${escapeHtml(label)}</span><span class="value ${statusClass(item)}">${escapeHtml(text(item))}</span></div>`,
+    )
+    .join("")}</div>`;
+  const rows = checks.length
+    ? `<div class="table-wrap"><table><thead><tr><th>Check</th><th>Result</th><th>Evidence</th></tr></thead><tbody>${checks
+        .slice(0, 100)
+        .map((entry) => {
+          const item = asObject(entry);
+          const passed = item.passed === true;
+          return `<tr><td>${escapeHtml(text(item.name, "Check"))}</td><td><span class="check ${passed ? "pass" : "fail"}">${passed ? "Passed" : "Failed"}</span></td><td>${escapeHtml(text(item.evidence, "—"))}</td></tr>`;
+        })
+        .join("")}</tbody></table></div>`
+    : "";
   return section("Fulfillment", `${paragraph(fulfillment.summary)}${header}${rows}`);
 }
 
 function renderDurableState(items) {
   if (!Array.isArray(items) || items.length === 0) return "";
-  return section("Durable state evidence", renderSimpleTable(items, ["owner", "record", "status", "summary", "evidenceId"]), items.length);
+  return section(
+    "Durable state evidence",
+    renderSimpleTable(items, ["owner", "record", "status", "summary", "evidenceId"]),
+    items.length,
+  );
 }
 
 function renderRecommendations(items) {
   if (!Array.isArray(items) || items.length === 0) return "";
-  return section("Recommendations", `<div class="cards">${items.slice(0, 100).map((entry, index) => { const item = asObject(entry); return `<article class="card"><h3>${index + 1}. ${escapeHtml(text(item.title, "Recommendation"))}</h3>${paragraph(item.detail)}<div class="meta">${chips([item.priority, item.owner, item.evidenceId])}</div></article>`; }).join("")}</div>`, items.length);
+  return section(
+    "Recommendations",
+    `<div class="cards">${items
+      .slice(0, 100)
+      .map((entry, index) => {
+        const item = asObject(entry);
+        return `<article class="card"><h3>${index + 1}. ${escapeHtml(text(item.title, "Recommendation"))}</h3>${paragraph(item.detail)}<div class="meta">${chips([item.priority, item.owner, item.evidenceId])}</div></article>`;
+      })
+      .join("")}</div>`,
+    items.length,
+  );
 }
 
 function renderEvidence(items) {
   if (!Array.isArray(items) || items.length === 0) return "";
-  const details = items.slice(0, 200).map((entry) => {
-    const item = asObject(entry);
-    return `<details><summary><span class="mono">${escapeHtml(text(item.id, "evidence"))}</span> · ${escapeHtml(text(item.summary, item.type ?? "Evidence"))}</summary>${paragraph(item.detail)}<div class="meta">${chips([item.type, item.source, item.observedAt, item.correlation])}</div>${present(item.limitation) ? `<p><strong>Limitation:</strong> ${escapeHtml(text(item.limitation))}</p>` : ""}</details>`;
-  }).join("");
+  const details = items
+    .slice(0, 200)
+    .map((entry) => {
+      const item = asObject(entry);
+      return `<details><summary><span class="mono">${escapeHtml(text(item.id, "evidence"))}</span> · ${escapeHtml(text(item.summary, item.type ?? "Evidence"))}</summary>${paragraph(item.detail)}<div class="meta">${chips([item.type, item.source, item.observedAt, item.correlation])}</div>${present(item.limitation) ? `<p><strong>Limitation:</strong> ${escapeHtml(text(item.limitation))}</p>` : ""}</details>`;
+    })
+    .join("");
   return section("Evidence", details, items.length);
 }
 
 function renderLimitations(items) {
   if (!Array.isArray(items) || items.length === 0) return "";
-  return section("Limitations", `<div class="cards">${items.slice(0, 100).map((item) => `<div class="card">${escapeHtml(text(item))}</div>`).join("")}</div>`, items.length);
+  return section(
+    "Limitations",
+    `<div class="cards">${items
+      .slice(0, 100)
+      .map((item) => `<div class="card">${escapeHtml(text(item))}</div>`)
+      .join("")}</div>`,
+    items.length,
+  );
 }
 
 function renderSimpleTable(items, keys) {
   if (!items.length) return "";
-  return `<div class="table-wrap"><table><thead><tr>${keys.map((key) => `<th>${escapeHtml(titleCase(key))}</th>`).join("")}</tr></thead><tbody>${items.slice(0, 100).map((entry) => { const item = asObject(entry); return `<tr>${keys.map((key) => `<td>${escapeHtml(text(item[key], "—"))}</td>`).join("")}</tr>`; }).join("")}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr>${keys.map((key) => `<th>${escapeHtml(titleCase(key))}</th>`).join("")}</tr></thead><tbody>${items
+    .slice(0, 100)
+    .map((entry) => {
+      const item = asObject(entry);
+      return `<tr>${keys.map((key) => `<td>${escapeHtml(text(item[key], "—"))}</td>`).join("")}</tr>`;
+    })
+    .join("")}</tbody></table></div>`;
 }
 
 function section(title, body, count) {
@@ -195,7 +282,10 @@ function paragraph(value) {
 }
 
 function chips(values) {
-  return values.filter(present).map((value) => `<span class="chip">${escapeHtml(text(value))}</span>`).join("");
+  return values
+    .filter(present)
+    .map((value) => `<span class="chip">${escapeHtml(text(value))}</span>`)
+    .join("");
 }
 
 function duration(value) {
@@ -204,20 +294,25 @@ function duration(value) {
 
 function statusClass(value) {
   const normalized = text(value).toLowerCase();
-  if (/fulfilled|healthy|success|succeeded|done|recovered|verified|low|complete/.test(normalized)) return "status-good";
+  if (/fulfilled|healthy|success|succeeded|done|recovered|verified|low|complete/.test(normalized))
+    return "status-good";
   if (/fail|error|critical|high|not_fulfilled|unhealthy/.test(normalized)) return "status-bad";
-  if (/partial|warning|warn|indeterminate|medium|incomplete|cancel/.test(normalized)) return "status-warn";
+  if (/partial|warning|warn|indeterminate|medium|incomplete|cancel/.test(normalized))
+    return "status-warn";
   return "";
 }
 
 function formatTimestamp(value) {
   const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? value : date.toISOString().replace("T", " ").replace(".000Z", " UTC");
+  return Number.isNaN(date.valueOf())
+    ? value
+    : date.toISOString().replace("T", " ").replace(".000Z", " UTC");
 }
 
 function parseArguments(args) {
   const input = args[0];
-  if (!input || input === "--help") throw new Error("Usage: node render-report.mjs <report.json> [--out <report.html>]");
+  if (!input || input === "--help")
+    throw new Error("Usage: node render-report.mjs <report.json> [--out <report.html>]");
   const outIndex = args.indexOf("--out");
   if (outIndex >= 0 && !args[outIndex + 1]) throw new Error("--out requires a path");
   return { input: resolve(input), output: outIndex >= 0 ? args[outIndex + 1] : undefined };
@@ -248,11 +343,11 @@ function text(value, fallback = "") {
 }
 
 function escapeHtml(value) {
-  return text(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
-}
-
-function capitalize(value) {
-  return value ? value[0].toUpperCase() + value.slice(1) : value;
+  return text(value).replace(
+    /[&<>"']/g,
+    (character) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character],
+  );
 }
 
 function titleCase(value) {

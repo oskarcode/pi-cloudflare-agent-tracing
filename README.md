@@ -2,15 +2,13 @@
 
 A Pi package and required Worker runtime adapter for content-safe tracing of Pi Durable applications running on Cloudflare.
 
-It adds:
+It adds one command:
 
 ```text
-/agent-trace
-/agent-health
-/agent-cost
-/agent-eval
-/agent-incident
+/pi-trace [target] [--scope turn|thread|service] [--html]
 ```
+
+One report combines the execution path, reliability, latency, usage, cost, fulfillment, recovery, anomalies, and evidence-linked improvements.
 
 The package registers Cloudflare's official MCP server, applies an evidence-first investigation skill, and blocks `cloudflare_execute` unless every statically visible API request is an explicit `GET`.
 
@@ -101,7 +99,7 @@ pi install /absolute/path/to/pi-cloudflare-agent-tracing
 The same package can be installed from Git:
 
 ```bash
-pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.3.0
+pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.4.0
 ```
 
 Use a pinned release tag or commit for reproducible investigations.
@@ -124,22 +122,15 @@ If Cloudflare authentication is required:
 Then run, for example:
 
 ```text
-/agent-health
-/agent-trace my-worker last 30m
-/agent-cost my-worker last 24h
-/agent-eval submission 42
-/agent-incident my-worker last 15m
+/pi-trace
+/pi-trace my-worker --since 30m
+/pi-trace <ray-or-trace-id>
+/pi-trace <submission-or-task-id>
+/pi-trace <conversation-id>
+/pi-trace my-worker --since 6h --html
 ```
 
-Add `--html` to save a detailed human-review bundle:
-
-```text
-/agent-health my-worker last 6h --html
-/agent-trace ray-id --html
-/agent-cost my-worker last 24h --html
-/agent-eval submission 42 --html
-/agent-incident my-worker last 30m --html
-```
+The target automatically selects the narrowest useful scope: request, Ray, trace, submission, and task identifiers produce a `turn` report; a conversation produces a `thread`; a Worker or deployment plus time range produces a `service` report. Use `--scope` only to override that inference.
 
 Each saved report produces matching `.md`, content-free `.json`, and standalone `.html` files under the target project's `.pi/agent-tracing-reports/`. The HTML is printable, responsive, self-contained, uses no remote assets, and renders the same bounded evidence as the Markdown and JSON versions.
 
@@ -199,7 +190,7 @@ Deterministic evidence checks submission settlement, final answer presence, requ
 
 ## Human-review HTML reports
 
-All five investigation modes use one normalized report schema. See:
+Every investigation uses one normalized Pi trace schema. See:
 
 ```text
 skills/cloudflare-agent-tracing/references/report.example.json
@@ -213,7 +204,7 @@ node skills/cloudflare-agent-tracing/scripts/render-report.mjs \
   --out path/to/report.html
 ```
 
-If `--out` is omitted, the renderer writes beside the JSON input with an `.html` extension. The renderer validates the schema version and mode, caps CLI input at 2 MB, escapes every displayed value, and emits a restrictive content security policy. Unknown JSON fields are not rendered, reducing the risk of accidentally exposing unrelated diagnostic data.
+If `--out` is omitted, the renderer writes beside the JSON input with an `.html` extension. The renderer validates schema version 2, `kind: "pi-agent-trace"`, and the resolved `turn`, `thread`, or `service` scope. It caps CLI input at 2 MB, escapes every displayed value, and emits a restrictive content security policy. Unknown JSON fields are not rendered, reducing the risk of accidentally exposing unrelated diagnostic data.
 
 Saved reports should remain content-free and should normally be ignored by Git:
 
@@ -284,4 +275,4 @@ test/extension.test.mjs
 - Cloudflare's official MCP server
 - Cloudflare Workers observability for production evidence
 
-Pi Durable provides the richest task and usage evidence, but Worker-level trace, health, and incident modes can also investigate other Cloudflare agent frameworks.
+Pi Durable provides the task, recovery, model, usage, and durable outcome evidence required by the unified trace report.

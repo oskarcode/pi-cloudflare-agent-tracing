@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import extension, {
   cloudflareExecuteIsReadOnly,
-  commands,
+  command,
 } from "../extensions/cloudflare-agent-tracing.ts";
 
 function load() {
@@ -26,21 +26,21 @@ function load() {
   return state;
 }
 
-test("registers the Cloudflare MCP and all investigation commands", () => {
+test("registers the Cloudflare MCP and one Pi trace command", () => {
   const state = load();
   assert.equal(state.servers[0].name, "cloudflare");
   assert.equal(state.servers[0].config.url, "https://mcp.cloudflare.com/mcp");
-  assert.deepEqual([...state.commands.keys()], commands.map(({ name }) => name));
+  assert.deepEqual([...state.commands.keys()], [command.name]);
 });
 
 test("expands a command through the portable tracing skill", async () => {
   const state = load();
-  await state.commands.get("agent-trace").handler("worker last 5m", {
+  await state.commands.get("pi-trace").handler("worker last 5m --html", {
     isIdle: () => true,
     ui: { notify() {} },
   });
   assert.deepEqual(state.messages[0], {
-    content: "/skill:cloudflare-agent-tracing trace worker last 5m",
+    content: "/skill:cloudflare-agent-tracing worker last 5m --html",
     options: { expandPromptTemplates: true },
   });
 });
@@ -48,12 +48,16 @@ test("expands a command through the portable tracing skill", async () => {
 test("queues investigations behind active work", async () => {
   const state = load();
   let notification;
-  await state.commands.get("agent-health").handler("", {
+  await state.commands.get("pi-trace").handler("", {
     isIdle: () => false,
     ui: { notify: (...args) => (notification = args) },
   });
   assert.equal(state.messages[0].options.deliverAs, "followUp");
-  assert.deepEqual(notification, ["agent-health queued", "info"]);
+  assert.equal(
+    state.messages[0].content,
+    "/skill:cloudflare-agent-tracing the current project during the last 30 minutes",
+  );
+  assert.deepEqual(notification, ["pi-trace queued", "info"]);
 });
 
 test("permits explicit GET-only execute code", () => {

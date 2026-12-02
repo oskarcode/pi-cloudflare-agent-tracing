@@ -31,38 +31,11 @@ const SKILL = "cloudflare-agent-tracing";
 const CLOUDFLARE_EXECUTE_SUFFIX = "cloudflare_execute";
 const METHOD_LITERAL = /\bmethod\s*:\s*["'`](GET|POST|PUT|PATCH|DELETE)["'`]/giu;
 
-export const commands = [
-  {
-    name: "agent-trace",
-    description: "Trace one Cloudflare agent request or bounded time window",
-    mode: "trace",
-    fallback: "the current project during the last 30 minutes",
-  },
-  {
-    name: "agent-health",
-    description: "Report Cloudflare agent health, errors, recovery, and latency",
-    mode: "health",
-    fallback: "the current project during the last 60 minutes",
-  },
-  {
-    name: "agent-cost",
-    description: "Analyze provider- or Pi-reported model usage and cost evidence",
-    mode: "cost",
-    fallback: "the current project during the last 24 hours",
-  },
-  {
-    name: "agent-eval",
-    description: "Evaluate whether an agent fulfilled a request",
-    mode: "evaluate",
-    fallback: "the target described in the current conversation",
-  },
-  {
-    name: "agent-incident",
-    description: "Produce an evidence-linked Cloudflare agent incident report",
-    mode: "incident",
-    fallback: "the current project during the last 30 minutes",
-  },
-] as const;
+export const command = {
+  name: "pi-trace",
+  description: "Trace a Pi agent across execution, health, cost, fulfillment, and recovery",
+  fallback: "the current project during the last 30 minutes",
+} as const;
 
 export const cloudflareExecuteIsReadOnly = (code: unknown): boolean => {
   if (typeof code !== "string" || !code.includes("cloudflare.request")) return false;
@@ -91,17 +64,15 @@ export default function cloudflareAgentTracing(pi: PiExtensionApi): void {
     };
   });
 
-  for (const command of commands) {
-    pi.registerCommand(command.name, {
-      description: command.description,
-      handler: (args, context) => {
-        const target = args.trim() || command.fallback;
-        pi.sendUserMessage(`/skill:${SKILL} ${command.mode} ${target}`, {
-          ...(context.isIdle() ? {} : { deliverAs: "followUp" as const }),
-          expandPromptTemplates: true,
-        });
-        if (!context.isIdle()) context.ui.notify(`${command.name} queued`, "info");
-      },
-    });
-  }
+  pi.registerCommand(command.name, {
+    description: command.description,
+    handler: (args, context) => {
+      const target = args.trim() || command.fallback;
+      pi.sendUserMessage(`/skill:${SKILL} ${target}`, {
+        ...(context.isIdle() ? {} : { deliverAs: "followUp" as const }),
+        expandPromptTemplates: true,
+      });
+      if (!context.isIdle()) context.ui.notify(`${command.name} queued`, "info");
+    },
+  });
 }
