@@ -32,6 +32,60 @@ test("renders one unified Pi agent trace report", () => {
   assert.match(html, /turn · Pi agent trace/);
 });
 
+test("renders agent behavior before supporting infrastructure evidence", () => {
+  const html = renderReportHtml(
+    report({
+      agentRuns: [
+        {
+          id: "run-7",
+          label: "Instagram research",
+          status: "done",
+          summary: "The agent searched Reels and committed an answer.",
+          submissionId: 7,
+          taskIds: [8],
+          evidenceIds: ["E1"],
+        },
+      ],
+      behaviorTimeline: [
+        {
+          kind: "tool",
+          label: "Instagram Reels research",
+          status: "succeeded",
+          provenance: "observed",
+          evidenceIds: ["E1"],
+        },
+      ],
+      skills: [
+        {
+          id: "instagram-research",
+          label: "Instagram content research",
+          state: "selected",
+          provenance: "observed",
+        },
+      ],
+      modelCalls: [{ purpose: "Analyze results", model: "glm", status: "succeeded" }],
+      toolCalls: [{ purpose: "Search Reels", tool: "treg_search", status: "succeeded" }],
+      effects: [{ label: "Answer committed", kind: "answer_committed", status: "committed" }],
+    }),
+  );
+
+  assert.match(html, /Agent behavior summary/);
+  assert.match(html, /Behavior timeline/);
+  assert.match(html, /Skills and guidance/);
+  assert.match(html, /AI generation/);
+  assert.match(html, /Tool behavior/);
+  assert.match(html, /Verified effects/);
+  assert.ok(html.indexOf("Agent behavior summary") < html.indexOf("Evidence"));
+});
+
+test("keeps legacy requestPath as a behavior timeline fallback", () => {
+  const html = renderReportHtml(
+    report({ requestPath: [{ stage: "Worker request", status: "succeeded" }] }),
+  );
+  assert.match(html, /Behavior timeline/);
+  assert.match(html, /Worker request/);
+});
+
 test("supports turn, thread, and service scopes", () => {
   for (const level of ["turn", "thread", "service"]) {
     const html = renderReportHtml(report({ scope: { level } }));

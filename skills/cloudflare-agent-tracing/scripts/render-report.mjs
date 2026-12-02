@@ -35,15 +35,20 @@ export function renderReportHtml(report) {
   const generatedAt = text(report.generatedAt, new Date().toISOString());
   const title = text(report.title, "Pi agent trace");
   const sections = [
-    renderScope(report.scope),
-    renderMetrics(report.metrics),
-    renderRequestPath(report.requestPath),
+    renderAgentRuns(report.agentRuns),
+    renderBehaviorTimeline(report.behaviorTimeline ?? report.requestPath),
+    renderSkills(report.skills),
+    renderModelCalls(report.modelCalls),
+    renderToolCalls(report.toolCalls),
+    renderEffects(report.effects),
+    renderFulfillment(report.fulfillment),
     renderFailures(report.failures),
+    renderRecommendations(report.recommendations),
     renderLatency(report.latency),
     renderCost(report.cost),
-    renderFulfillment(report.fulfillment),
+    renderMetrics(report.metrics),
     renderDurableState(report.durableState),
-    renderRecommendations(report.recommendations),
+    renderScope(report.scope),
     renderEvidence(report.evidence),
     renderLimitations(report.limitations),
   ].filter(Boolean);
@@ -59,7 +64,7 @@ export function renderReportHtml(report) {
 <style>
 :root{color-scheme:light dark;--bg:#f5f7fb;--panel:#fff;--ink:#172033;--muted:#5e687c;--line:#dce2ec;--accent:#3157d5;--good:#08795b;--warn:#a15c00;--bad:#b42318;--shadow:0 12px 32px rgba(23,32,51,.08)}
 @media(prefers-color-scheme:dark){:root{--bg:#10141d;--panel:#181e29;--ink:#edf1f8;--muted:#aab3c3;--line:#303949;--accent:#8ba6ff;--good:#62d4ad;--warn:#ffc166;--bad:#ff8a82;--shadow:none}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{width:min(1120px,calc(100% - 32px));margin:32px auto 64px}.hero,.section{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}.hero{padding:28px}.eyebrow{margin:0 0 6px;color:var(--accent);font-size:12px;font-weight:750;letter-spacing:.09em;text-transform:uppercase}h1{margin:0;font-size:clamp(28px,5vw,46px);line-height:1.1}h2{margin:0;font-size:20px}h3{margin:0 0 5px;font-size:15px}.subtitle{max-width:780px;margin:14px 0 0;color:var(--muted);font-size:16px}.hero-grid,.metric-grid,.scope-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:22px}.stat,.scope-item{padding:14px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 92%,var(--accent) 8%)}.label{display:block;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}.value{display:block;margin-top:4px;font-weight:700;overflow-wrap:anywhere}.section{margin-top:18px;padding:22px}.section-head{display:flex;align-items:baseline;justify-content:space-between;gap:14px;margin-bottom:15px}.count{color:var(--muted);font-size:13px}.cards{display:grid;gap:12px}.card{padding:15px;border:1px solid var(--line);border-radius:12px}.card p{margin:6px 0 0;color:var(--muted)}.meta{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.chip{display:inline-flex;padding:3px 8px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:12px}.status-good{color:var(--good)}.status-warn{color:var(--warn)}.status-bad{color:var(--bad)}.timeline{position:relative;display:grid;gap:0;margin-left:8px}.timeline:before{content:"";position:absolute;left:7px;top:12px;bottom:12px;width:2px;background:var(--line)}.timeline-item{position:relative;padding:0 0 20px 30px}.timeline-item:last-child{padding-bottom:0}.dot{position:absolute;left:0;top:6px;width:16px;height:16px;border:4px solid var(--panel);border-radius:50%;background:var(--accent);box-shadow:0 0 0 1px var(--line)}table{width:100%;border-collapse:collapse}th,td{padding:10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}th{color:var(--muted);font-size:11px;letter-spacing:.05em;text-transform:uppercase}.table-wrap{overflow-x:auto}details{border:1px solid var(--line);border-radius:10px;padding:10px 12px}details+details{margin-top:8px}summary{cursor:pointer;font-weight:700}.empty{color:var(--muted);font-style:italic}.footer{margin-top:18px;color:var(--muted);font-size:12px;text-align:center}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}.check{font-weight:800}.check.pass{color:var(--good)}.check.fail{color:var(--bad)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{width:min(1120px,calc(100% - 32px));margin:32px auto 64px}.hero,.section{background:var(--panel);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}.hero{padding:28px}.eyebrow{margin:0 0 6px;color:var(--accent);font-size:12px;font-weight:750;letter-spacing:.09em;text-transform:uppercase}h1{margin:0;font-size:clamp(28px,5vw,46px);line-height:1.1}h2{margin:0;font-size:20px}h3{margin:0 0 5px;font-size:15px}.subtitle{max-width:780px;margin:14px 0 0;color:var(--muted);font-size:16px}.hero-grid,.metric-grid,.scope-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-top:22px}.stat,.scope-item{padding:14px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--panel) 92%,var(--accent) 8%)}.label{display:block;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}.value{display:block;margin-top:4px;font-weight:700;overflow-wrap:anywhere}.section{margin-top:18px;padding:22px}.section-head{display:flex;align-items:baseline;justify-content:space-between;gap:14px;margin-bottom:15px}.count{color:var(--muted);font-size:13px}.cards{display:grid;gap:12px}.card{padding:15px;border:1px solid var(--line);border-radius:12px}.card p{margin:6px 0 0;color:var(--muted)}.meta{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.chip{display:inline-flex;padding:3px 8px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:12px}.status-good{color:var(--good)}.status-warn{color:var(--warn)}.status-bad{color:var(--bad)}.run{border-left:4px solid var(--accent)}.run-summary{font-size:16px;color:var(--ink)!important}.behavior-kind{color:var(--accent);font-size:11px;font-weight:750;letter-spacing:.06em;text-transform:uppercase}.timeline{position:relative;display:grid;gap:0;margin-left:8px}.timeline:before{content:"";position:absolute;left:7px;top:12px;bottom:12px;width:2px;background:var(--line)}.timeline-item{position:relative;padding:0 0 20px 30px}.timeline-item:last-child{padding-bottom:0}.dot{position:absolute;left:0;top:6px;width:16px;height:16px;border:4px solid var(--panel);border-radius:50%;background:var(--accent);box-shadow:0 0 0 1px var(--line)}table{width:100%;border-collapse:collapse}th,td{padding:10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}th{color:var(--muted);font-size:11px;letter-spacing:.05em;text-transform:uppercase}.table-wrap{overflow-x:auto}details{border:1px solid var(--line);border-radius:10px;padding:10px 12px}details+details{margin-top:8px}summary{cursor:pointer;font-weight:700}.empty{color:var(--muted);font-style:italic}.footer{margin-top:18px;color:var(--muted);font-size:12px;text-align:center}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}.check{font-weight:800}.check.pass{color:var(--good)}.check.fail{color:var(--bad)}
 @media print{body{background:#fff;color:#111}main{width:100%;margin:0}.hero,.section{break-inside:avoid;box-shadow:none}.section{margin-top:12px}details{break-inside:avoid}}
 </style>
 </head>
@@ -124,16 +129,72 @@ function renderMetrics(metrics) {
   return section("Key metrics", `<div class="metric-grid">${cards}</div>`, metrics.length);
 }
 
-function renderRequestPath(items) {
+function renderAgentRuns(items) {
   if (!Array.isArray(items) || items.length === 0) return "";
-  const timeline = items
+  const cards = items
     .slice(0, 100)
     .map((entry) => {
       const item = asObject(entry);
-      return `<div class="timeline-item"><span class="dot"></span><h3>${escapeHtml(text(item.stage, "Stage"))} <span class="${statusClass(item.status)}">${escapeHtml(text(item.status))}</span></h3>${present(item.detail) ? `<p>${escapeHtml(text(item.detail))}</p>` : ""}<div class="meta">${chips([item.timestampUtc, duration(item.durationMs), ...array(item.evidenceIds)])}</div></div>`;
+      const identifiers = [
+        present(item.submissionId) ? `submission ${text(item.submissionId)}` : "",
+        present(item.conversationId) ? `conversation ${text(item.conversationId)}` : "",
+        ...array(item.taskIds).map((id) => `task ${text(id)}`),
+      ];
+      return `<article class="card run"><span class="behavior-kind">Agent run</span><h3>${escapeHtml(text(item.label, item.id ?? "Observed run"))} <span class="${statusClass(item.status)}">${escapeHtml(text(item.status))}</span></h3>${present(item.summary) ? `<p class="run-summary">${escapeHtml(text(item.summary))}</p>` : ""}<div class="meta">${chips([duration(item.durationMs), item.confidence, ...identifiers, ...array(item.evidenceIds)])}</div></article>`;
     })
     .join("");
-  return section("Request path", `<div class="timeline">${timeline}</div>`, items.length);
+  return section("Agent behavior summary", `<div class="cards">${cards}</div>`, items.length);
+}
+
+function renderBehaviorTimeline(items) {
+  if (!Array.isArray(items) || items.length === 0) return "";
+  const timeline = items
+    .slice(0, 200)
+    .map((entry) => {
+      const item = asObject(entry);
+      return `<div class="timeline-item"><span class="dot"></span><span class="behavior-kind">${escapeHtml(text(item.kind, "agent activity"))}</span><h3>${escapeHtml(text(item.label, item.stage ?? "Observed activity"))} <span class="${statusClass(item.status)}">${escapeHtml(text(item.status))}</span></h3>${present(item.detail) ? `<p>${escapeHtml(text(item.detail))}</p>` : ""}<div class="meta">${chips([item.timestampUtc, duration(item.durationMs), item.provenance, item.confidence, ...array(item.evidenceIds)])}</div></div>`;
+    })
+    .join("");
+  return section("Behavior timeline", `<div class="timeline">${timeline}</div>`, items.length);
+}
+
+function renderSkills(items) {
+  if (!Array.isArray(items) || items.length === 0) return "";
+  return section(
+    "Skills and guidance",
+    `<div class="cards">${items.slice(0, 100).map((entry) => {
+      const item = asObject(entry);
+      return `<article class="card"><span class="behavior-kind">${escapeHtml(text(item.state, "observed"))}</span><h3>${escapeHtml(text(item.label, item.id ?? "Skill"))}</h3>${paragraph(item.purpose ?? item.detail)}<div class="meta">${chips([item.scope, item.selectionSource, item.provenance, item.confidence, ...array(item.evidenceIds)])}</div></article>`;
+    }).join("")}</div>`,
+    items.length,
+  );
+}
+
+function renderModelCalls(items) {
+  if (!Array.isArray(items) || items.length === 0) return "";
+  return section(
+    "AI generation",
+    renderSimpleTable(items, ["purpose", "model", "provider", "stop", "durationMs", "tokens", "cost", "status", "evidenceId"]),
+    items.length,
+  );
+}
+
+function renderToolCalls(items) {
+  if (!Array.isArray(items) || items.length === 0) return "";
+  return section(
+    "Tool behavior",
+    renderSimpleTable(items, ["purpose", "tool", "status", "authorization", "durationMs", "effect", "evidenceId"]),
+    items.length,
+  );
+}
+
+function renderEffects(items) {
+  if (!Array.isArray(items) || items.length === 0) return "";
+  return section(
+    "Verified effects",
+    renderSimpleTable(items, ["label", "kind", "status", "owner", "verification", "evidenceId"]),
+    items.length,
+  );
 }
 
 function renderFailures(items) {

@@ -8,7 +8,7 @@ It adds one command:
 /pi-trace [target] [--scope turn|thread|service] [--html]
 ```
 
-One report combines the execution path, reliability, latency, usage, cost, fulfillment, recovery, anomalies, and evidence-linked improvements.
+One report combines a Pi-specific agent behavior timeline, skills and guidance, AI generation, tool execution, verified business effects, durable settlement, reliability, latency, usage, cost, fulfillment, recovery, anomalies, and evidence-linked improvements.
 
 The package registers Cloudflare's official MCP server, applies an evidence-first investigation skill, and blocks `cloudflare_execute` unless every statically visible API request is an explicit `GET`.
 
@@ -19,6 +19,9 @@ The package registers Cloudflare's official MCP server, applies an evidence-firs
 - Discovers `Harness.open()` without assuming a source path.
 - Distinguishes Workers platform tracing from custom Pi telemetry.
 - Queries deployments, versions, bindings, logs, traces, and bounded metrics.
+- Builds machine-readable agent runs from submissions, tasks, phases, model calls, tools, effects, and settlement.
+- Translates technical telemetry into source-grounded agent and business behavior without inventing hidden reasoning.
+- Distinguishes configured skills from skills explicitly requested, selected, injected, observed, or fulfilled.
 - Evaluates deterministic fulfillment from normalized, content-free evidence.
 - Summarizes Pi Durable-shaped context exports without transcript or tool content.
 - Emits `pi.durable.*` and `pi.ai.*` spans through Cloudflare Workers custom spans.
@@ -99,7 +102,7 @@ pi install /absolute/path/to/pi-cloudflare-agent-tracing
 The same package can be installed from Git:
 
 ```bash
-pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.4.0
+pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.5.0
 ```
 
 Use a pinned release tag or commit for reproducible investigations.
@@ -132,7 +135,7 @@ Then run, for example:
 
 The target automatically selects the narrowest useful scope: request, Ray, trace, submission, and task identifiers produce a `turn` report; a conversation produces a `thread`; a Worker or deployment plus time range produces a `service` report. Use `--scope` only to override that inference.
 
-Each saved report produces matching `.md`, content-free `.json`, and standalone `.html` files under the target project's `.pi/agent-tracing-reports/`. The HTML is printable, responsive, self-contained, uses no remote assets, and renders the same bounded evidence as the Markdown and JSON versions.
+Each saved report produces matching `.md`, content-free `.json`, and standalone `.html` files under the target project's `.pi/agent-tracing-reports/`. The JSON preserves rich safe evidence for the coding agent. The printable, responsive, self-contained HTML translates that evidence into agent runs, behavior, skills, AI generation, tools, effects, fulfillment, and recommendations; Cloudflare infrastructure details appear later as supporting evidence.
 
 ## How it works
 
@@ -188,9 +191,9 @@ node skills/cloudflare-agent-tracing/scripts/evaluate.mjs /tmp/evidence.json
 
 Deterministic evidence checks submission settlement, final answer presence, required tools, required durable effects, constraints, and terminal failures. Semantic evidence is optional; without authorized semantic evidence, a deterministic pass can remain `indeterminate`.
 
-## Human-review HTML reports
+## Agent evidence and human-review reports
 
-Every investigation uses one normalized Pi trace schema. See:
+Every investigation uses one normalized Pi trace schema. Its detailed JSON is the coding agent's authoritative artifact. `agentRuns`, `behaviorTimeline`, `skills`, `modelCalls`, `toolCalls`, and `effects` retain provenance and evidence IDs. Skill availability is never treated as observed use, and binding activity is never treated as a verified business effect without commit or read-back evidence. See:
 
 ```text
 skills/cloudflare-agent-tracing/references/report.example.json
@@ -204,7 +207,7 @@ node skills/cloudflare-agent-tracing/scripts/render-report.mjs \
   --out path/to/report.html
 ```
 
-If `--out` is omitted, the renderer writes beside the JSON input with an `.html` extension. The renderer validates schema version 2, `kind: "pi-agent-trace"`, and the resolved `turn`, `thread`, or `service` scope. It caps CLI input at 2 MB, escapes every displayed value, and emits a restrictive content security policy. Unknown JSON fields are not rendered, reducing the risk of accidentally exposing unrelated diagnostic data.
+If `--out` is omitted, the renderer writes beside the JSON input with an `.html` extension. The renderer validates schema version 2, `kind: "pi-agent-trace"`, and the resolved `turn`, `thread`, or `service` scope. It caps CLI input at 2 MB, escapes every displayed value, and emits a restrictive content security policy. Unknown JSON fields are not rendered, reducing the risk of accidentally exposing unrelated diagnostic data. The HTML leads with agent behavior and user-facing recommendations, then presents performance, scope, and expandable technical evidence.
 
 Saved reports should remain content-free and should normally be ignored by Git:
 

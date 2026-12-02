@@ -4,7 +4,7 @@ description: Investigate instrumented Pi Durable applications on Cloudflare usin
 compatibility: Requires Node.js 22+, the pi-cloudflare-agent-tracing runtime dependency wired into every production Harness.open(), Workers tracing enabled, and Cloudflare available through the official MCP.
 metadata:
   author: oskarcode
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Cloudflare agent tracing
@@ -57,9 +57,24 @@ For Dynamic Workers, inspect dispatcher and dispatched Worker separately and ver
 
 ## Unified trace analysis
 
+The detailed JSON evidence is primarily for a coding agent. Preserve every safe identifier, timing, status, relationship, model/tool name, bounded event, and infrastructure operation that can help troubleshoot, evaluate, or improve the agent. Do not discard high-cardinality evidence merely because it is too technical for the human view; keep it out of metric dimensions when appropriate.
+
 Produce one report from the same correlated evidence. Every report includes the sections below when evidence exists and marks unavailable sections explicitly.
 
-### Execution path
+### Agent runs and behavior
+
+Make detected agent runs the primary unit. For each run, correlate submission, conversation, tasks, phases, model requests, tool calls, application effects, committed entries, settlement, recovery, and linked Cloudflare invocations. Service reports summarize agent runs before alarms, maintenance, catalog RPC, notifications, or other platform work.
+
+Translate telemetry into observable agent behavior using bounded project evidence:
+
+- registered Pi tasks, phases, tools, and their descriptions;
+- configured runtime, Kind, skill registry, and scoped skill metadata;
+- explicit application effect and authorization events;
+- relevant architecture documentation and composition source.
+
+Use friendly labels such as “Instagram Reels research” only when source or telemetry establishes that meaning. Otherwise retain the technical name. Never infer hidden reasoning from a model call or tool choice.
+
+Classify each fact as `observed`, `verified`, `derived`, `inferred`, `missing`, or `indeterminate`. Keep exact evidence IDs. A skill being configured or available is not proof that it was selected or applied; report skill use only from an explicit command, selection event, injected runtime evidence, or another exact project-owned signal.
 
 Reconstruct edge request, Worker, Durable Object/RPC, Pi submission or task, model calls, tools/subrequests, storage/commit, recovery, and streaming. Preserve parent-child relationships; label timestamp-only joins as inferences.
 
@@ -70,6 +85,16 @@ Measure outcomes, exceptions, cancellations, latency, CPU/wall time, deployment 
 ### Usage and cost
 
 Use provider- or Pi-reported tokens and `cost.total` when present. Label catalog estimates separately. Never present a precise total from sampled or incomplete telemetry.
+
+### Agent-specific behavior
+
+For model activity, retain purpose when evidenced, provider, API, model, reasoning level, stop reason, first-chunk and total duration, token categories, cache usage, cost, response ID, content-block shape, retry/fallback, and status.
+
+For tools, retain technical and source-grounded friendly names, purpose, authorization decision, task/call IDs, timing, replay/retry, bounded outcome, and verified effect. Never retain arguments or results.
+
+For skills, distinguish `available`, `requested`, `selected`, `injected`, `observed`, and `fulfilled`. Do not promote availability to use.
+
+For durable effects, prefer explicit bounded application evidence such as `gadget_revision_created`, `notification_scheduled`, or `campaign_report_saved`. A binding call proves infrastructure activity, not business success. Label effects as verified only after commit/read-back evidence.
 
 ### Outcome and fulfillment
 
@@ -111,18 +136,20 @@ If no authorized diagnostic path exists, do not create one during an investigati
 
 ## Output contract
 
-Return a concise report with:
+Return a user-friendly interpretation backed by a detailed machine-readable report:
 
 1. **Verdict and confidence**
-2. **Scope** — Worker, environment, deployment, exact UTC time range
-3. **Request path** — evidence-backed stages only
-4. **Failures and recovery**
-5. **Latency**
-6. **Cost**
-7. **Fulfillment** — `fulfilled`, `partial`, `not_fulfilled`, or `indeterminate`
-8. **Durable state evidence** — bounded and authorized
-9. **Recommendations** — prioritized; no automatic mutations
-10. **Evidence and limitations** — IDs, queries, sampling gaps, unavailable sources
+2. **Agent behavior summary** — one result per detected run
+3. **Behavior timeline** — request, skill/guidance, AI generation, tools, effects, settlement, and recovery
+4. **Skills and capabilities** — availability and observed use kept distinct
+5. **Model and tool behavior** — purpose, status, timing, usage, authorization, and effects
+6. **Fulfillment** — `fulfilled`, `partial`, `not_fulfilled`, or `indeterminate`
+7. **Failures, recovery, and recommendations**
+8. **Interactive latency and cost** — background/platform work separate
+9. **Scope and durable evidence** — bounded and authorized
+10. **Technical evidence and limitations** — IDs, queries, platform spans, sampling gaps, and unavailable sources
+
+The JSON is the coding agent’s authoritative evidence artifact. The Markdown and HTML explain that evidence to a user. Preserve detailed safe evidence in JSON even when the human view summarizes it.
 
 Distinguish observations from hypotheses. Every conclusion must name its evidence. Local source inspection alone is not production verification.
 
@@ -131,7 +158,7 @@ Always return the concise report in the conversation. When the command includes 
 1. Create `.pi/agent-tracing-reports/` under the target project.
 2. Use one collision-resistant basename: `<UTC timestamp>-pi-trace-<safe target slug>`.
 3. Write the concise Markdown report to `<basename>.md`.
-4. Write normalized, content-free JSON to `<basename>.json` using `references/report.example.json` as the schema example. Use `schemaVersion: 2`, `kind: "pi-agent-trace"`, and the resolved `scope.level`. Omit unavailable sections rather than inventing values.
+4. Write normalized, content-free JSON to `<basename>.json` using `references/report.example.json` as the schema example. Use `schemaVersion: 2`, `kind: "pi-agent-trace"`, and the resolved `scope.level`. Populate `agentRuns`, `behaviorTimeline`, `skills`, `modelCalls`, `toolCalls`, and `effects` when evidence supports them. Omit unavailable sections rather than inventing values.
 5. Render the standalone HTML report:
 
 ```bash
@@ -142,4 +169,4 @@ node <skill-directory>/scripts/render-report.mjs \
 
 6. Return all three paths and state that the HTML contains the same bounded evidence, not additional private data.
 
-The HTML renderer presents the unified trace, is printable, embeds no remote assets, applies a restrictive content security policy, and escapes all report values. Never put prompts, answers, thinking, tool arguments/results, credentials, headers, attachment contents, or raw transcript text in any report format. Recommend ignoring `.pi/agent-tracing-reports/` in Git.
+The HTML renderer leads with agent behavior, AI generation, skills, tools, verified business effects, settlement, and recommendations. Infrastructure scope and raw evidence appear later as supporting technical detail. It is printable, embeds no remote assets, applies a restrictive content security policy, and escapes all report values. Never put prompts, answers, thinking, tool arguments/results, credentials, headers, attachment contents, or raw transcript text in any report format. Recommend ignoring `.pi/agent-tracing-reports/` in Git.

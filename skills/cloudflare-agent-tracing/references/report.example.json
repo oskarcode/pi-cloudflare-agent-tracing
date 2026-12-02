@@ -1,36 +1,150 @@
 {
   "schemaVersion": 2,
   "kind": "pi-agent-trace",
-  "title": "Checkout agent incident",
+  "title": "Checkout agent turn",
   "generatedAt": "2026-12-02T17:30:00Z",
   "verdict": {
     "label": "partial",
     "confidence": "high",
-    "summary": "Requests recovered after a bounded model-provider failure, but two submissions were cancelled."
+    "summary": "The agent recovered from one provider failure and committed an answer, but the requested notification effect was not observed."
   },
   "scope": {
-    "level": "service",
+    "level": "turn",
     "worker": "checkout-agent",
     "environment": "production",
     "deployment": "version-id",
-    "target": "incident-window",
-    "startUtc": "2026-12-02T17:00:00Z",
-    "endUtc": "2026-12-02T17:30:00Z"
+    "target": "submission-421",
+    "startUtc": "2026-12-02T17:12:00Z",
+    "endUtc": "2026-12-02T17:13:00Z"
   },
-  "metrics": [
-    { "label": "Successful requests", "value": 147, "status": "healthy" },
-    { "label": "Cancelled requests", "value": 2, "status": "warning" },
-    { "label": "p95 wall time", "value": 935, "unit": "ms" }
-  ],
-  "requestPath": [
+  "agentRuns": [
     {
-      "stage": "Worker request",
-      "status": "succeeded",
+      "id": "run-submission-421",
+      "label": "Checkout assistance",
+      "status": "partial",
+      "summary": "The agent inspected the order, retried generation, and committed a final answer; no notification effect was verified.",
+      "submissionId": 421,
+      "conversationId": 88,
+      "taskIds": [422, 423],
+      "durationMs": 8420,
+      "confidence": "high",
+      "evidenceIds": ["E1", "E2", "E3", "E4"]
+    }
+  ],
+  "behaviorTimeline": [
+    {
+      "kind": "request",
+      "label": "User request accepted",
+      "status": "placed",
       "timestampUtc": "2026-12-02T17:12:03Z",
       "durationMs": 42,
-      "detail": "The edge request reached the active Worker version.",
+      "detail": "Pi Durable admitted submission 421 and started a generation task.",
+      "provenance": "observed",
+      "confidence": "high",
       "evidenceIds": ["E1"]
+    },
+    {
+      "kind": "skill",
+      "label": "Checkout support guidance selected",
+      "status": "observed",
+      "timestampUtc": "2026-12-02T17:12:03Z",
+      "detail": "The runtime emitted an explicit content-free skill-selection event.",
+      "provenance": "observed",
+      "confidence": "high",
+      "evidenceIds": ["E2"]
+    },
+    {
+      "kind": "ai_generation",
+      "label": "Model selected an order lookup",
+      "status": "toolUse",
+      "durationMs": 1820,
+      "detail": "The first model request completed with a tool-use stop reason.",
+      "provenance": "observed",
+      "confidence": "high",
+      "evidenceIds": ["E3"]
+    },
+    {
+      "kind": "tool",
+      "label": "Order status retrieved",
+      "status": "succeeded",
+      "durationMs": 640,
+      "detail": "The order lookup tool completed; payloads were not retained.",
+      "provenance": "observed",
+      "confidence": "high",
+      "evidenceIds": ["E3"]
+    },
+    {
+      "kind": "settlement",
+      "label": "Final answer committed",
+      "status": "done",
+      "durationMs": 23,
+      "detail": "Submission 421 settled with an answer entry.",
+      "provenance": "verified",
+      "confidence": "high",
+      "evidenceIds": ["E4"]
     }
+  ],
+  "skills": [
+    {
+      "id": "checkout-support",
+      "label": "Checkout support",
+      "purpose": "Guide order diagnosis and customer-safe recovery.",
+      "scope": "kind",
+      "state": "selected",
+      "selectionSource": "runtime event",
+      "provenance": "observed",
+      "confidence": "high",
+      "evidenceIds": ["E2"]
+    }
+  ],
+  "modelCalls": [
+    {
+      "purpose": "Choose the next action",
+      "model": "@cf/example/model",
+      "provider": "cloudflare",
+      "stop": "toolUse",
+      "durationMs": 1820,
+      "tokens": 1240,
+      "cost": "$0.0021",
+      "status": "succeeded",
+      "evidenceId": "E3"
+    },
+    {
+      "purpose": "Generate the final response",
+      "model": "@cf/example/model",
+      "provider": "cloudflare",
+      "stop": "stop",
+      "durationMs": 2710,
+      "tokens": 1830,
+      "cost": "$0.0032",
+      "status": "recovered",
+      "evidenceId": "E3"
+    }
+  ],
+  "toolCalls": [
+    {
+      "purpose": "Retrieve the current order status",
+      "tool": "lookup_order",
+      "status": "succeeded",
+      "authorization": "allowed",
+      "durationMs": 640,
+      "effect": "order state observed",
+      "evidenceId": "E3"
+    }
+  ],
+  "effects": [
+    {
+      "label": "Answer entry committed",
+      "kind": "answer_committed",
+      "status": "committed",
+      "owner": "Session Durable Object",
+      "verification": "submission settlement event",
+      "evidenceId": "E4"
+    }
+  ],
+  "metrics": [
+    { "label": "Interactive duration", "value": 8420, "unit": "ms", "status": "warning" },
+    { "label": "Model calls", "value": 2, "status": "healthy" }
   ],
   "failures": [
     {
@@ -38,65 +152,89 @@
       "status": "recovered",
       "title": "Provider timeout",
       "detail": "One bounded provider call timed out.",
-      "recovery": "Pi Durable resumed the committed submission.",
-      "evidenceIds": ["E2"]
+      "recovery": "Pi Durable resumed the committed task and completed a later model request.",
+      "evidenceIds": ["E3"]
     }
   ],
   "latency": {
-    "summary": "Successful requests remained within the expected range.",
+    "summary": "Model generation dominated interactive latency; background work was excluded.",
     "metrics": [
-      { "label": "p95 wall time", "value": 935, "unit": "ms", "source": "Workers observability" }
+      { "label": "interactive total", "value": 8420, "unit": "ms", "source": "correlated Pi spans" },
+      { "label": "model generation", "value": 4530, "unit": "ms", "source": "pi.ai.request" }
     ]
   },
   "cost": {
-    "summary": "No authoritative provider cost was available.",
-    "completeness": "incomplete",
-    "source": "sampled traces"
+    "summary": "Both completed model requests supplied provider-reported cost.",
+    "total": 0.0053,
+    "currency": "USD",
+    "completeness": "complete",
+    "source": "Pi model telemetry"
   },
   "fulfillment": {
-    "verdict": "indeterminate",
-    "score": 100,
+    "verdict": "partial",
+    "score": 75,
     "semanticEvidence": "unavailable",
-    "summary": "Deterministic checks passed; semantic request content was not inspected.",
-    "checks": [{ "name": "submission settled", "passed": true, "evidence": "E3" }]
+    "summary": "The answer was committed, but the required notification effect was not observed.",
+    "checks": [
+      { "name": "submission settled", "passed": true, "evidence": "E4" },
+      { "name": "final answer committed", "passed": true, "evidence": "E4" },
+      { "name": "notification effect", "passed": false, "evidence": "No matching bounded effect evidence" }
+    ]
   },
   "durableState": [
     {
       "owner": "Session Durable Object",
-      "record": "submission",
+      "record": "submission 421",
       "status": "done",
-      "summary": "Committed completion was observed through an authorized diagnostic.",
-      "evidenceId": "E3"
+      "summary": "Committed completion was observed without reading transcript content.",
+      "evidenceId": "E4"
     }
   ],
   "recommendations": [
     {
       "priority": "P1",
-      "title": "Correlate provider timeouts",
-      "detail": "Add content-free provider request identifiers to custom telemetry.",
-      "evidenceId": "E2"
+      "title": "Emit notification effect evidence",
+      "detail": "Record a bounded application effect after the notification commit so fulfillment can be verified.",
+      "evidenceId": "E4"
     }
   ],
   "evidence": [
     {
       "id": "E1",
-      "type": "Workers trace",
-      "source": "Cloudflare observability",
-      "observedAt": "2026-12-02T17:32:00Z",
-      "summary": "Successful Worker request",
-      "correlation": "exact trace ID"
+      "type": "Pi submission span",
+      "source": "pi.durable.submit",
+      "observedAt": "2026-12-02T17:12:03Z",
+      "summary": "Submission 421 was placed",
+      "correlation": "exact submission ID"
     },
     {
       "id": "E2",
-      "type": "Pi telemetry",
-      "source": "custom span",
-      "observedAt": "2026-12-02T17:32:00Z",
-      "summary": "Provider timeout followed by recovery",
-      "limitation": "The sampled trace does not establish complete incident totals."
+      "type": "Application telemetry",
+      "source": "agent.skill.selected",
+      "observedAt": "2026-12-02T17:12:03Z",
+      "summary": "Checkout support skill was selected",
+      "correlation": "same task trace"
+    },
+    {
+      "id": "E3",
+      "type": "Pi task and model telemetry",
+      "source": "pi.durable.phase and pi.ai.request",
+      "observedAt": "2026-12-02T17:12:12Z",
+      "summary": "Model, tool, retry, usage, and timing evidence",
+      "correlation": "exact task and trace IDs"
+    },
+    {
+      "id": "E4",
+      "type": "Pi settlement telemetry",
+      "source": "pi.durable.submission",
+      "observedAt": "2026-12-02T17:12:12Z",
+      "summary": "Submission settled done with an answer entry",
+      "correlation": "exact submission ID"
     }
   ],
   "limitations": [
-    "Trace sampling may omit requests.",
-    "No private request or answer content was inspected."
+    "Trace sampling may omit activity.",
+    "No private prompt, answer, thinking, tool arguments, or tool results were inspected.",
+    "Semantic correctness was not evaluated."
   ]
 }

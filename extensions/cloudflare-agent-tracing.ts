@@ -33,7 +33,7 @@ const METHOD_LITERAL = /\bmethod\s*:\s*["'`](GET|POST|PUT|PATCH|DELETE)["'`]/giu
 
 export const command = {
   name: "pi-trace",
-  description: "Trace a Pi agent across execution, health, cost, fulfillment, and recovery",
+  description: "Trace Pi agent behavior, skills, models, tools, effects, fulfillment, and recovery",
   fallback: "the current project during the last 30 minutes",
 } as const;
 
