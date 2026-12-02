@@ -4,7 +4,7 @@ description: Investigate instrumented Pi Durable applications on Cloudflare usin
 compatibility: Requires Node.js 22+, the pi-cloudflare-agent-tracing runtime dependency wired into every production Harness.open(), Workers tracing enabled, and Cloudflare available through the official MCP.
 metadata:
   author: oskarcode
-  version: "0.5.1"
+  version: "0.5.2"
 ---
 
 # Cloudflare agent tracing
@@ -53,13 +53,14 @@ Do not infer that a missing span means success or failure. Sampling, retention, 
 
 Cloudflare Agent Traces may not classify vendor-neutral Pi custom spans. After the Agent Traces check, use the generic Workers Observability telemetry endpoints when Pi spans are missing:
 
-1. Call `telemetry/keys` with the exact service filter, bounded window, and conservative limit to discover current field names.
-2. Call `telemetry/values` only for safe identity fields needed to construct an exact filter, such as service, span name, deployment, outcome, or trigger. Never enumerate headers, messages, or content-bearing fields.
-3. Call `telemetry/query` with the exact service and window. Select only safe fields required to correlate `pi.durable.submit`, `pi.durable.phase`, `pi.ai.request`, `pi.ai.poll`, and any available settlement, task, tool, recovery, or application-effect spans.
-4. Keep result counts and pages bounded. If one query is too broad, narrow by span name, deployment, submission, task, conversation, trace, or a smaller time interval rather than increasing limits without bound.
-5. Separate interactive request and Pi execution spans from alarms, scheduled work, notification delivery, catalog RPC, and maintenance before calculating service latency or failure rates.
+1. For known Pi telemetry, skip broad key discovery and run one primary `telemetry/query` against the `otel` dataset, exact service, exact window, and `name starts_with "pi."`. Use `dry: true` and a limit no greater than 500.
+2. Sanitize inside the Cloudflare execution before returning events. Return only span IDs and hierarchy, timing, status, deployment/service identity, submission/conversation/task IDs, phase/outcome, model/usage/cost, tool identity, bounded event names, and stable `settlement.*` attributes.
+3. If an unfamiliar field is required, call `telemetry/keys` with a narrow `keyNeedle`; never list the full key catalog. Call `telemetry/values` only for a named safe identity field such as service, span name, deployment, outcome, or trigger.
+4. After discovering an exact trace or submission, make at most one narrow follow-up query for supporting Worker, Durable Object, or binding evidence. Normalize locally rather than repeating the service-window query.
+5. Record query statistics when returned. If rows or bytes scanned are unexpectedly high, narrow by trace, span name, deployment, submission, or a smaller interval instead of increasing the limit.
+6. Separate interactive request and Pi execution spans from alarms, scheduled work, notification delivery, catalog RPC, and maintenance before calculating service latency or failure rates.
 
-Treat these POST requests as read-only evidence retrieval. Do not create or update saved queries.
+Treat these POST requests as read-only evidence retrieval. Do not create or update saved queries. Never return source objects wholesale. Apply a strict allowlist and discard all fields containing `header`, `cookie`, `authorization`, `jwt`, `message`, `prompt`, `completion`, `argument`, `result`, `content`, `attachment`, `email`, or `token` unless the field is an explicitly safe numeric usage count.
 
 ## Correlation
 
@@ -138,10 +139,11 @@ If no authorized diagnostic path exists, do not create one during an investigati
 
 ## Cloudflare query rules
 
-- Bound every time range and page count. Generic telemetry `keys`, `values`, and `query` bodies must include the applicable `from`/`to` or `timeframe` bounds and a conservative `limit`.
-- Query observability keys before selecting unfamiliar fields.
+- Bound every time range and page count. The extension requires inline millisecond `from`/`to` bounds no more than seven days apart, an exact `$metadata.service` filter, explicit datasets and filters, and literal limits from 1 through 500.
+- Every `telemetry/query` must set `dry: true`; `query` and `values` must include `timeframe`.
+- Query known Pi span fields directly. Use a narrow `keyNeedle` before selecting unfamiliar fields; never request the full key catalog.
 - Select only fields needed for the report. Prefer span names, IDs, timing, status, service, deployment, and bounded Pi attributes.
-- Avoid broad event output that may include request headers or private payloads.
+- Sanitize telemetry inside `cloudflare_execute`; never return raw event source objects or broad event output.
 - Stop on authorization errors and state the missing permission.
 - Use GET by default. POST is permitted only for `/accounts/{account_id}/workers/observability/telemetry/keys`, `/values`, and `/query`; these calls must remain temporary read-only queries and must not invoke saved-query or mutation endpoints.
 - Never use PUT, PATCH, DELETE, or any other POST endpoint.

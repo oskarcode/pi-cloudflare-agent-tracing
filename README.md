@@ -232,7 +232,7 @@ The summary retains IDs, roles, tool names/statuses, stop reasons, token counts,
 
 `pi-cloudflare-agent-tracing/cloudflare` structurally implements Pi's telemetry context over Cloudflare Workers custom spans without importing project packages. It must be passed to every production `Harness.open()`.
 
-Pi Durable emits content-free admission, phase, task, tool, recovery, and commit evidence. Pi AI emits model, timing, usage, and cost evidence when the provider supplies it. The adapter redacts error messages by default. Workers custom spans do not expose native event and link APIs, so bounded events and links are encoded as attributes.
+Pi Durable emits content-free admission, phase, task, tool, recovery, and commit evidence. Pi AI emits model, timing, usage, and cost evidence when the provider supplies it. The adapter redacts error messages by default. Workers custom spans do not expose native event and link APIs, so bounded events and links are encoded as attributes. Submission-settlement events are also mirrored into stable `settlement.*` attributes so they remain queryable even when indexed event slots are exhausted.
 
 The package never persists a telemetry context in Durable Object state. Cloudflare's `tracing.enterSpan()` uses the active JavaScript async context for request-time nesting; resumed Durable Object work can begin a new trace when no caller span exists.
 
@@ -241,8 +241,8 @@ After integration, verify the adapter under workerd and then prove expected `pi.
 ## Security model
 
 - Cloudflare API work uses GET by default. The only permitted POST requests are Cloudflare's read-only Workers Observability telemetry `keys`, `values`, and `query` endpoints.
-- Time ranges, result limits, and pagination must be bounded.
-- Broad event output that could expose headers or payloads is prohibited by skill policy.
+- The extension gate requires inline millisecond bounds no more than seven days apart, literal limits of 1–500, an exact service filter, datasets, filters, and `dry: true` for telemetry queries.
+- Broad key discovery and raw event output that could expose headers or payloads are prohibited by skill policy; telemetry must be projected through a strict safe-field allowlist inside the Cloudflare execution.
 - Reports must not include credentials, prompts, answers, thinking, tool arguments/results, or attachments.
 - The extension's static method gate is defense in depth, not a security sandbox.
 - Pi extensions execute with the local Pi process's operating-system permissions. Review source before installation.

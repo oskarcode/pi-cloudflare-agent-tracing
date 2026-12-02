@@ -75,30 +75,46 @@ test("permits explicit GET-only execute code", () => {
   );
 });
 
-test("permits only the read-only Workers Observability POST endpoints", () => {
-  for (const endpoint of ["keys", "query", "values"]) {
+const serviceFilter =
+  'filters: [{ key: "$metadata.service", operation: "eq", type: "string", value: "agent-worker" }]';
+const timeframe = "timeframe: { from: 1796238748057, to: 1796240548057 }";
+
+test("permits only bounded read-only Workers Observability POST endpoints", () => {
+  const requests = {
+    keys: `body: { datasets: [], from: 1796238748057, to: 1796240548057, limit: 100, ${serviceFilter} }`,
+    values: `body: { datasets: ["otel"], ${timeframe}, limit: 100, ${serviceFilter}, key: "name", type: "string" }`,
+    query: `body: { datasets: ["otel"], ${timeframe}, limit: 100, dry: true, ${serviceFilter} }`,
+  };
+  for (const [endpoint, body] of Object.entries(requests)) {
     assert.equal(
       cloudflareExecuteIsReadOnly(
-        `async () => cloudflare.request({ method: "POST", path: \`/accounts/\${accountId}/workers/observability/telemetry/${endpoint}\`, body: JSON.stringify({ limit: 100 }) })`,
+        `async () => cloudflare.request({ method: "POST", path: \`/accounts/\${accountId}/workers/observability/telemetry/${endpoint}\`, ${body} })`,
       ),
       true,
     );
   }
   assert.equal(
     cloudflareExecuteIsReadOnly(
-      'async () => { await cloudflare.request({ method: "GET", path: "/accounts" }); return cloudflare.request({ method: "POST", path: "/accounts/0123456789abcdef0123456789abcdef/workers/observability/telemetry/query", body: "{}" }); }',
+      `async () => { await cloudflare.request({ method: "GET", path: "/accounts" }); return cloudflare.request({ method: "POST", path: "/accounts/0123456789abcdef0123456789abcdef/workers/observability/telemetry/query", body: { datasets: ["otel"], ${timeframe}, limit: 200, dry: true, ${serviceFilter} } }); }`,
     ),
     true,
   );
 });
 
-test("fails closed for mutations, dynamic requests, and unrelated code", () => {
+test("fails closed for mutations, dynamic requests, and unbounded telemetry queries", () => {
+  const boundedQuery = `body: { datasets: ["otel"], ${timeframe}, limit: 100, dry: true, ${serviceFilter} }`;
   for (const code of [
     'async () => cloudflare.request({ method: "DELETE", path: "/resource" })',
     'async () => cloudflare.request({ method: selectedMethod, path: "/resource" })',
     'async () => cloudflare.request({ method: "POST", path: "/resource" })',
     'async () => cloudflare.request({ method: "POST", path: endpoint })',
     'async () => cloudflare.request({ method: "POST", path: "/accounts/0123456789abcdef0123456789abcdef/workers/observability/telemetry/query/saved" })',
+    'async () => cloudflare.request({ method: "POST", path: "/accounts/0123456789abcdef0123456789abcdef/workers/observability/telemetry/query", body: {} })',
+    `async () => cloudflare.request({ method: "POST", path: "/accounts/0123456789abcdef0123456789abcdef/workers/observability/telemetry/query", body: { datasets: ["otel"], ${timeframe}, limit: 501, dry: true, ${serviceFilter} } })`,
+    `async () => cloudflare.request({ method: "POST", path: "/accounts/0123456789abcdef0123456789abcdef/workers/observability/telemetry/query", body: { datasets: ["otel"], timeframe: { from: 1795630000000, to: 1796240548057 }, limit: 100, dry: true, ${serviceFilter} } })`,
+    `async () => cloudflare.request({ method: "POST", path: "/accounts/0123456789abcdef0123456789abcdef/workers/observability/telemetry/query", body: { datasets: ["otel"], ${timeframe}, limit: 100, ${serviceFilter} } })`,
+    `async () => cloudflare.request({ method: "POST", path: "/accounts/0123456789abcdef0123456789abcdef/workers/observability/telemetry/query", body: { datasets: ["otel"], ${timeframe}, limit: 100, dry: true, filters: [] } })`,
+    `async () => cloudflare.request({ method: "POST", path: "/accounts/0123456789abcdef0123456789abcdef/workers/observability/telemetry/query", ${boundedQuery.replace("body: {", "body: queryBody /* {")} })`,
     'async () => { await cloudflare.request({ method: "GET", path: "/accounts" }); return cloudflare.request({ method: selectedMethod, path: "/resource" }); }',
     "async () => ({ ok: true })",
   ]) {
@@ -115,7 +131,7 @@ test("fails closed for mutations, dynamic requests, and unrelated code", () => {
     {
       block: true,
       reason:
-        "Cloudflare Agent Tracing is read-only. Use explicit GET requests or the approved Workers Observability telemetry query POST endpoints.",
+        "Cloudflare Agent Tracing is read-only. Use explicit GET requests or bounded, dry-run Workers Observability telemetry queries with an exact service filter.",
     },
   );
 });

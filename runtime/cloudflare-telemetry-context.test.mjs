@@ -58,6 +58,33 @@ test("records Pi attributes and bounded events without content", async () => {
   assert.deepEqual(tracing.spans[0].statuses.at(-1), { code: "ok" });
 });
 
+test("mirrors submission settlement into stable attributes beyond the event limit", async () => {
+  const tracing = new Tracing();
+  const telemetry = createCloudflareTelemetryContext(tracing, { maxEventsPerSpan: 1 });
+  await telemetry.startSpan({ name: "pi.durable.phase" }, async (span) => {
+    span.addEvent("pi.durable.checkpoint", { phase: "commit" });
+    span.addEvent("pi.durable.submission", {
+      "submission.id": 17704,
+      "conversation.id": 11811,
+      "task.id": 17740,
+      status: "done",
+      "answer.entry_id": 17742,
+      ignored: "private payload",
+    });
+  });
+
+  assert.deepEqual(tracing.spans[0].attributes, {
+    "event.0.name": "pi.durable.checkpoint",
+    "event.0.attribute.phase": "commit",
+    "settlement.observed": true,
+    "settlement.submission_id": 17704,
+    "settlement.conversation_id": 11811,
+    "settlement.task_id": 17740,
+    "settlement.status": "done",
+    "settlement.answer_entry_id": 17742,
+  });
+});
+
 test("redacts error messages by default", async () => {
   const tracing = new Tracing();
   const telemetry = createCloudflareTelemetryContext(tracing);

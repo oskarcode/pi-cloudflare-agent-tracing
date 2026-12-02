@@ -28,6 +28,7 @@ The adapter defaults to content-safe behavior:
 - error names are recorded;
 - error messages are omitted;
 - events and links are bounded;
+- `pi.durable.submission` settlement fields are mirrored into stable `settlement.*` attributes even when the ordinary event limit is exhausted;
 - arrays are encoded as JSON attributes because Workers custom spans do not expose native event/link APIs;
 - telemetry contexts are process objects and are never durable application state.
 

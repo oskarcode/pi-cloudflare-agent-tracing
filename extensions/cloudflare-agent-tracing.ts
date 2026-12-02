@@ -33,7 +33,9 @@ const REQUEST_CALL = "cloudflare.request";
 const PROPERTY_LITERAL = (name: string) =>
   new RegExp(`\\b${name}\\s*:\\s*(["'\\x60])([^"'\\x60]+)\\1`, "iu");
 const READ_ONLY_OBSERVABILITY_POST =
-  /^\/accounts\/(?:[a-f\d]{32}|\$\{[^}]+\})\/workers\/observability\/telemetry\/(?:keys|query|values)$/iu;
+  /^\/accounts\/(?:[a-f\d]{32}|\$\{[^}]+\})\/workers\/observability\/telemetry\/(keys|query|values)$/iu;
+const MAX_OBSERVABILITY_LIMIT = 500;
+const MAX_OBSERVABILITY_WINDOW_MS = 7 * 24 * 60 * 60 * 1_000;
 
 export const command = {
   name: "pi-trace",
@@ -78,6 +80,33 @@ const extractRequestArguments = (code: string): string[] | undefined => {
   return requests.length > 0 ? requests : undefined;
 };
 
+const numericProperty = (request: string, name: string): number | undefined => {
+  const value = new RegExp(`\\b${name}\\s*:\\s*(\\d{10,13})\\b`, "u").exec(request)?.[1];
+  return value ? Number(value) : undefined;
+};
+
+const telemetryPostIsBounded = (request: string, endpoint: string): boolean => {
+  if (!/\bbody\s*:\s*\{/u.test(request)) return false;
+  if (!/\bdatasets\s*:/u.test(request) || !/\bfilters\s*:/u.test(request)) return false;
+  if (!request.includes('"$metadata.service"') && !request.includes("'$metadata.service'")) {
+    return false;
+  }
+
+  const from = numericProperty(request, "from");
+  const to = numericProperty(request, "to");
+  const limits = [...request.matchAll(/\blimit\s*:\s*(\d+)\b/gu)].map((match) =>
+    Number(match[1]),
+  );
+  if (!from || !to || to <= from || to - from > MAX_OBSERVABILITY_WINDOW_MS) return false;
+  if (limits.length === 0 || limits.some((limit) => limit < 1 || limit > MAX_OBSERVABILITY_LIMIT)) {
+    return false;
+  }
+  if ((endpoint === "query" || endpoint === "values") && !/\btimeframe\s*:/u.test(request)) {
+    return false;
+  }
+  return endpoint !== "query" || /\bdry\s*:\s*true\b/u.test(request);
+};
+
 const requestIsReadOnly = (request: string): boolean => {
   const methods = [...request.matchAll(/\bmethod\s*:/giu)];
   const paths = [...request.matchAll(/\bpath\s*:/giu)];
@@ -87,7 +116,8 @@ const requestIsReadOnly = (request: string): boolean => {
   const path = PROPERTY_LITERAL("path").exec(request)?.[2];
   if (!method || !path) return false;
   if (method === "GET") return true;
-  return method === "POST" && READ_ONLY_OBSERVABILITY_POST.test(path);
+  const endpoint = READ_ONLY_OBSERVABILITY_POST.exec(path)?.[1]?.toLowerCase();
+  return method === "POST" && Boolean(endpoint && telemetryPostIsBounded(request, endpoint));
 };
 
 export const cloudflareExecuteIsReadOnly = (code: unknown): boolean => {
@@ -113,7 +143,7 @@ export default function cloudflareAgentTracing(pi: PiExtensionApi): void {
     return {
       block: true,
       reason:
-        "Cloudflare Agent Tracing is read-only. Use explicit GET requests or the approved Workers Observability telemetry query POST endpoints.",
+        "Cloudflare Agent Tracing is read-only. Use explicit GET requests or bounded, dry-run Workers Observability telemetry queries with an exact service filter.",
     };
   });
 

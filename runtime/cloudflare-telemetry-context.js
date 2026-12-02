@@ -1,6 +1,7 @@
 const DEFAULT_MAX_EVENTS = 32;
 const DEFAULT_MAX_LINKS = 16;
 const MAX_ERROR_MESSAGE = 500;
+const SUBMISSION_SETTLEMENT_EVENT = "pi.durable.submission";
 
 export function createCloudflareTelemetryContext(tracing, options = {}) {
   return new CloudflareTelemetryContext(tracing, {
@@ -74,7 +75,11 @@ class CloudflareTelemetrySpan {
   }
 
   addEvent(name, attributes) {
-    if (this.settled || this.eventCount >= this.options.maxEventsPerSpan) return;
+    if (this.settled) return;
+    if (name === SUBMISSION_SETTLEMENT_EVENT) {
+      this.nativeSpan.setAttributes(settlementAttributes(attributes));
+    }
+    if (this.eventCount >= this.options.maxEventsPerSpan) return;
     const index = this.eventCount++;
     this.nativeSpan.setAttributes({
       [`event.${index}.name`]: name,
@@ -119,6 +124,18 @@ class CloudflareTelemetrySpan {
     this.nativeSpan.setStatus({ code: "error", ...(message ? { message } : {}) });
     this.settled = true;
   }
+}
+
+function settlementAttributes(attributes) {
+  const answerEntryId = attributes?.["answer.entry_id"] ?? attributes?.["answer.entry.id"];
+  return normalizeAttributes({
+    "settlement.observed": true,
+    "settlement.submission_id": attributes?.["submission.id"],
+    "settlement.conversation_id": attributes?.["conversation.id"],
+    "settlement.task_id": attributes?.["task.id"],
+    "settlement.status": attributes?.status,
+    "settlement.answer_entry_id": answerEntryId,
+  });
 }
 
 function normalizeAttributes(attributes) {
