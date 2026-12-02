@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "mode": "incident",
+  "title": "Checkout agent incident",
+  "generatedAt": "2026-12-02T17:30:00Z",
+  "verdict": {
+    "label": "partial",
+    "confidence": "high",
+    "summary": "Requests recovered after a bounded model-provider failure, but two submissions were cancelled."
+  },
+  "scope": {
+    "worker": "checkout-agent",
+    "environment": "production",
+    "deployment": "version-id",
+    "target": "incident-window",
+    "startUtc": "2026-12-02T17:00:00Z",
+    "endUtc": "2026-12-02T17:30:00Z"
+  },
+  "metrics": [
+    { "label": "Successful requests", "value": 147, "status": "healthy" },
+    { "label": "Cancelled requests", "value": 2, "status": "warning" },
+    { "label": "p95 wall time", "value": 935, "unit": "ms" }
+  ],
+  "requestPath": [
+    {
+      "stage": "Worker request",
+      "status": "succeeded",
+      "timestampUtc": "2026-12-02T17:12:03Z",
+      "durationMs": 42,
+      "detail": "The edge request reached the active Worker version.",
+      "evidenceIds": ["E1"]
+    }
+  ],
+  "failures": [
+    {
+      "severity": "medium",
+      "status": "recovered",
+      "title": "Provider timeout",
+      "detail": "One bounded provider call timed out.",
+      "recovery": "Pi Durable resumed the committed submission.",
+      "evidenceIds": ["E2"]
+    }
+  ],
+  "latency": {
+    "summary": "Successful requests remained within the expected range.",
+    "metrics": [
+      { "label": "p95 wall time", "value": 935, "unit": "ms", "source": "Workers observability" }
+    ]
+  },
+  "cost": {
+    "summary": "No authoritative provider cost was available.",
+    "completeness": "incomplete",
+    "source": "sampled traces"
+  },
+  "fulfillment": {
+    "verdict": "indeterminate",
+    "score": 100,
+    "semanticEvidence": "unavailable",
+    "summary": "Deterministic checks passed; semantic request content was not inspected.",
+    "checks": [
+      { "name": "submission settled", "passed": true, "evidence": "E3" }
+    ]
+  },
+  "durableState": [
+    {
+      "owner": "Session Durable Object",
+      "record": "submission",
+      "status": "done",
+      "summary": "Committed completion was observed through an authorized diagnostic.",
+      "evidenceId": "E3"
+    }
+  ],
+  "recommendations": [
+    {
+      "priority": "P1",
+      "title": "Correlate provider timeouts",
+      "detail": "Add content-free provider request identifiers to custom telemetry.",
+      "evidenceId": "E2"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "E1",
+      "type": "Workers trace",
+      "source": "Cloudflare observability",
+      "observedAt": "2026-12-02T17:32:00Z",
+      "summary": "Successful Worker request",
+      "correlation": "exact trace ID"
+    },
+    {
+      "id": "E2",
+      "type": "Pi telemetry",
+      "source": "custom span",
+      "observedAt": "2026-12-02T17:32:00Z",
+      "summary": "Provider timeout followed by recovery",
+      "limitation": "The sampled trace does not establish complete incident totals."
+    }
+  ],
+  "limitations": [
+    "Trace sampling may omit requests.",
+    "No private request or answer content was inspected."
+  ]
+}

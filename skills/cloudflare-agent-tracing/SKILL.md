@@ -4,7 +4,7 @@ description: Investigate Pi Durable and other agent applications on Cloudflare u
 compatibility: Requires Node.js 22+, a Cloudflare account available through the official Cloudflare MCP, and a local Cloudflare Worker project or an explicit Worker target.
 metadata:
   author: oskarcode
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # Cloudflare agent tracing
@@ -15,7 +15,7 @@ Resolve relative paths in this skill against the directory containing this `SKIL
 
 ## Inputs
 
-Interpret the first argument as one of `trace`, `health`, `cost`, `evaluate`, or `incident`. The rest identifies a Worker, request/Ray/trace/conversation/submission ID, deployment, or bounded time range. If the target is ambiguous, profile the local project before asking one focused question.
+Interpret the first argument as one of `trace`, `health`, `cost`, `evaluate`, or `incident`. The rest identifies a Worker, request/Ray/trace/conversation/submission ID, deployment, or bounded time range. `--html` requests a saved human-review bundle and is not part of the target. If the target is ambiguous, profile the local project before asking one focused question.
 
 ## Start locally
 
@@ -124,4 +124,20 @@ Return a concise report with:
 
 Distinguish observations from hypotheses. Every conclusion must name its evidence. Local source inspection alone is not production verification.
 
-When asked to save a report, write Markdown and content-free JSON under the target project's `.pi/agent-tracing-reports/`. Never save transcript text there.
+Always return the concise report in the conversation. When the command includes `--html`, or the user asks to save the report:
+
+1. Create `.pi/agent-tracing-reports/` under the target project.
+2. Use one collision-resistant basename: `<UTC timestamp>-<mode>-<safe target slug>`.
+3. Write the concise Markdown report to `<basename>.md`.
+4. Write normalized, content-free JSON to `<basename>.json` using `references/report.example.json` as the schema example. Use `schemaVersion: 1` and the current mode. Omit unavailable sections rather than inventing values.
+5. Render the standalone HTML report:
+
+```bash
+node <skill-directory>/scripts/render-report.mjs \
+  <project>/.pi/agent-tracing-reports/<basename>.json \
+  --out <project>/.pi/agent-tracing-reports/<basename>.html
+```
+
+6. Return all three paths and state that the HTML contains the same bounded evidence, not additional private data.
+
+The HTML renderer supports every report mode, is printable, embeds no remote assets, applies a restrictive content security policy, and escapes all report values. Never put prompts, answers, thinking, tool arguments/results, credentials, headers, attachment contents, or raw transcript text in any report format. Recommend ignoring `.pi/agent-tracing-reports/` in Git.

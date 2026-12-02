@@ -62,7 +62,7 @@ pi install /absolute/path/to/pi-cloudflare-agent-tracing
 The same package can be installed from Git:
 
 ```bash
-pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.1.0
+pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.2.0
 ```
 
 Use a pinned release tag or commit for reproducible investigations.
@@ -91,6 +91,18 @@ Then run, for example:
 /agent-eval submission 42
 /agent-incident my-worker last 15m
 ```
+
+Add `--html` to save a detailed human-review bundle:
+
+```text
+/agent-health my-worker last 6h --html
+/agent-trace ray-id --html
+/agent-cost my-worker last 24h --html
+/agent-eval submission 42 --html
+/agent-incident my-worker last 30m --html
+```
+
+Each saved report produces matching `.md`, content-free `.json`, and standalone `.html` files under the target project's `.pi/agent-tracing-reports/`. The HTML is printable, responsive, self-contained, uses no remote assets, and renders the same bounded evidence as the Markdown and JSON versions.
 
 ## How it works
 
@@ -146,6 +158,30 @@ node skills/cloudflare-agent-tracing/scripts/evaluate.mjs /tmp/evidence.json
 
 Deterministic evidence checks submission settlement, final answer presence, required tools, required durable effects, constraints, and terminal failures. Semantic evidence is optional; without authorized semantic evidence, a deterministic pass can remain `indeterminate`.
 
+## Human-review HTML reports
+
+All five investigation modes use one normalized report schema. See:
+
+```text
+skills/cloudflare-agent-tracing/references/report.example.json
+```
+
+Render a normalized report directly:
+
+```bash
+node skills/cloudflare-agent-tracing/scripts/render-report.mjs \
+  path/to/report.json \
+  --out path/to/report.html
+```
+
+If `--out` is omitted, the renderer writes beside the JSON input with an `.html` extension. The renderer validates the schema version and mode, caps CLI input at 2 MB, escapes every displayed value, and emits a restrictive content security policy. Unknown JSON fields are not rendered, reducing the risk of accidentally exposing unrelated diagnostic data.
+
+Saved reports should remain content-free and should normally be ignored by Git:
+
+```gitignore
+.pi/agent-tracing-reports/
+```
+
 ## Optional application diagnostics
 
 The package intentionally has no project-specific transcript reader. A target application may expose an existing narrow, authorized diagnostic export. Keep raw output in `/tmp`, summarize it locally, and remove it.
@@ -198,7 +234,9 @@ The suite uses Node's built-in test runner and covers extension registration, re
 extensions/cloudflare-agent-tracing.ts
 skills/cloudflare-agent-tracing/SKILL.md
 skills/cloudflare-agent-tracing/scripts/
+  render-report.mjs
 skills/cloudflare-agent-tracing/references/
+  report.example.json
 runtime/cloudflare-telemetry-context.ts
 test/extension.test.mjs
 ```
