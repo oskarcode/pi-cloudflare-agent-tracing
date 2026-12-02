@@ -4,7 +4,7 @@ description: Investigate instrumented Pi Durable applications on Cloudflare usin
 compatibility: Requires Node.js 22+, the pi-cloudflare-agent-tracing runtime dependency wired into every production Harness.open(), Workers tracing enabled, and Cloudflare available through the official MCP.
 metadata:
   author: oskarcode
-  version: "0.5.0"
+  version: "0.5.1"
 ---
 
 # Cloudflare agent tracing
@@ -34,7 +34,7 @@ Use the narrowest scope supported by exact identifiers. A Worker plus time range
 5. Read only the selected Wrangler configuration, relevant composition root, and installed Pi versions as needed.
 6. Use the Cloudflare MCP namespace. Read its namespace instructions before querying unfamiliar tools.
 7. Search the Cloudflare OpenAPI schema before an unfamiliar API call.
-8. Use only Cloudflare GET requests. The extension blocks `cloudflare_execute` unless all statically visible requests are explicit GETs.
+8. Use Cloudflare GET requests by default. For generic Workers telemetry, the extension also permits explicit POST requests only to `/workers/observability/telemetry/keys`, `/values`, and `/query`; Cloudflare defines these POST endpoints as read-only queries. Every other POST and all PUT, PATCH, and DELETE requests remain blocked.
 
 ## Evidence order
 
@@ -48,6 +48,18 @@ Use the cheapest authoritative source first:
 6. Documentation search for API semantics or known limitations.
 
 Do not infer that a missing span means success or failure. Sampling, retention, deployment changes, missing instrumentation, authorization, and late ingestion can all create gaps.
+
+### Generic Workers telemetry
+
+Cloudflare Agent Traces may not classify vendor-neutral Pi custom spans. After the Agent Traces check, use the generic Workers Observability telemetry endpoints when Pi spans are missing:
+
+1. Call `telemetry/keys` with the exact service filter, bounded window, and conservative limit to discover current field names.
+2. Call `telemetry/values` only for safe identity fields needed to construct an exact filter, such as service, span name, deployment, outcome, or trigger. Never enumerate headers, messages, or content-bearing fields.
+3. Call `telemetry/query` with the exact service and window. Select only safe fields required to correlate `pi.durable.submit`, `pi.durable.phase`, `pi.ai.request`, `pi.ai.poll`, and any available settlement, task, tool, recovery, or application-effect spans.
+4. Keep result counts and pages bounded. If one query is too broad, narrow by span name, deployment, submission, task, conversation, trace, or a smaller time interval rather than increasing limits without bound.
+5. Separate interactive request and Pi execution spans from alarms, scheduled work, notification delivery, catalog RPC, and maintenance before calculating service latency or failure rates.
+
+Treat these POST requests as read-only evidence retrieval. Do not create or update saved queries.
 
 ## Correlation
 
@@ -126,12 +138,13 @@ If no authorized diagnostic path exists, do not create one during an investigati
 
 ## Cloudflare query rules
 
-- Bound every time range and page count.
+- Bound every time range and page count. Generic telemetry `keys`, `values`, and `query` bodies must include the applicable `from`/`to` or `timeframe` bounds and a conservative `limit`.
 - Query observability keys before selecting unfamiliar fields.
-- Select only fields needed for the report.
+- Select only fields needed for the report. Prefer span names, IDs, timing, status, service, deployment, and bounded Pi attributes.
 - Avoid broad event output that may include request headers or private payloads.
 - Stop on authorization errors and state the missing permission.
-- Do not use POST, PUT, PATCH, or DELETE.
+- Use GET by default. POST is permitted only for `/accounts/{account_id}/workers/observability/telemetry/keys`, `/values`, and `/query`; these calls must remain temporary read-only queries and must not invoke saved-query or mutation endpoints.
+- Never use PUT, PATCH, DELETE, or any other POST endpoint.
 - Do not expose tokens, headers, emails, prompts, completions, tool arguments/results, or attachment contents.
 
 ## Output contract

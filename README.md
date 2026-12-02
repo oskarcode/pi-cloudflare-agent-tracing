@@ -102,7 +102,7 @@ pi install /absolute/path/to/pi-cloudflare-agent-tracing
 The same package can be installed from Git:
 
 ```bash
-pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.5.0
+pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.5.1
 ```
 
 Use a pinned release tag or commit for reproducible investigations.
@@ -143,7 +143,7 @@ Each saved report produces matching `.md`, content-free `.json`, and standalone 
 slash command
   → extension dispatches /skill:cloudflare-agent-tracing
   → skill verifies required Pi runtime instrumentation
-  → Cloudflare MCP performs bounded GET queries
+  → Cloudflare MCP performs bounded GET and read-only telemetry queries
   → optional authorized diagnostics provide durable evidence
   → evaluator produces a content-free verdict
 ```
@@ -240,8 +240,8 @@ After integration, verify the adapter under workerd and then prove expected `pi.
 
 ## Security model
 
-- Cloudflare API work is GET-only.
-- Time ranges and pagination must be bounded.
+- Cloudflare API work uses GET by default. The only permitted POST requests are Cloudflare's read-only Workers Observability telemetry `keys`, `values`, and `query` endpoints.
+- Time ranges, result limits, and pagination must be bounded.
 - Broad event output that could expose headers or payloads is prohibited by skill policy.
 - Reports must not include credentials, prompts, answers, thinking, tool arguments/results, or attachments.
 - The extension's static method gate is defense in depth, not a security sandbox.
@@ -255,7 +255,7 @@ No package installation is required:
 npm test
 ```
 
-The suite uses Node's built-in test runner and covers extension registration, read-only enforcement, JSONC/TOML project discovery, evaluation, content summarization, and telemetry adaptation.
+The suite uses Node's built-in test runner and covers extension registration, the exact read-only telemetry POST allowlist, mutation blocking, JSONC/TOML project discovery, evaluation, content summarization, and telemetry adaptation.
 
 ## Package layout
 

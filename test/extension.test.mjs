@@ -75,20 +75,35 @@ test("permits explicit GET-only execute code", () => {
   );
 });
 
-test("fails closed for mutations, dynamic methods, and unrelated code", () => {
+test("permits only the read-only Workers Observability POST endpoints", () => {
+  for (const endpoint of ["keys", "query", "values"]) {
+    assert.equal(
+      cloudflareExecuteIsReadOnly(
+        `async () => cloudflare.request({ method: "POST", path: \`/accounts/\${accountId}/workers/observability/telemetry/${endpoint}\`, body: JSON.stringify({ limit: 100 }) })`,
+      ),
+      true,
+    );
+  }
   assert.equal(
     cloudflareExecuteIsReadOnly(
-      'async () => cloudflare.request({ method: "DELETE", path: "/resource" })',
+      'async () => { await cloudflare.request({ method: "GET", path: "/accounts" }); return cloudflare.request({ method: "POST", path: "/accounts/0123456789abcdef0123456789abcdef/workers/observability/telemetry/query", body: "{}" }); }',
     ),
-    false,
+    true,
   );
-  assert.equal(
-    cloudflareExecuteIsReadOnly(
-      'async () => cloudflare.request({ method: selectedMethod, path: "/resource" })',
-    ),
-    false,
-  );
-  assert.equal(cloudflareExecuteIsReadOnly("async () => ({ ok: true })"), false);
+});
+
+test("fails closed for mutations, dynamic requests, and unrelated code", () => {
+  for (const code of [
+    'async () => cloudflare.request({ method: "DELETE", path: "/resource" })',
+    'async () => cloudflare.request({ method: selectedMethod, path: "/resource" })',
+    'async () => cloudflare.request({ method: "POST", path: "/resource" })',
+    'async () => cloudflare.request({ method: "POST", path: endpoint })',
+    'async () => cloudflare.request({ method: "POST", path: "/accounts/0123456789abcdef0123456789abcdef/workers/observability/telemetry/query/saved" })',
+    'async () => { await cloudflare.request({ method: "GET", path: "/accounts" }); return cloudflare.request({ method: selectedMethod, path: "/resource" }); }',
+    "async () => ({ ok: true })",
+  ]) {
+    assert.equal(cloudflareExecuteIsReadOnly(code), false, code);
+  }
 
   const state = load();
   const gate = state.handlers.get("tool_call");
@@ -100,7 +115,7 @@ test("fails closed for mutations, dynamic methods, and unrelated code", () => {
     {
       block: true,
       reason:
-        "Cloudflare Agent Tracing is read-only. cloudflare_execute requires explicit GET requests only.",
+        "Cloudflare Agent Tracing is read-only. Use explicit GET requests or the approved Workers Observability telemetry query POST endpoints.",
     },
   );
 });

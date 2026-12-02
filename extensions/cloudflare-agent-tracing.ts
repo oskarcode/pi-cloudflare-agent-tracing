@@ -29,7 +29,11 @@ interface PiExtensionApi {
 
 const SKILL = "cloudflare-agent-tracing";
 const CLOUDFLARE_EXECUTE_SUFFIX = "cloudflare_execute";
-const METHOD_LITERAL = /\bmethod\s*:\s*["'`](GET|POST|PUT|PATCH|DELETE)["'`]/giu;
+const REQUEST_CALL = "cloudflare.request";
+const PROPERTY_LITERAL = (name: string) =>
+  new RegExp(`\\b${name}\\s*:\\s*(["'\\x60])([^"'\\x60]+)\\1`, "iu");
+const READ_ONLY_OBSERVABILITY_POST =
+  /^\/accounts\/(?:[a-f\d]{32}|\$\{[^}]+\})\/workers\/observability\/telemetry\/(?:keys|query|values)$/iu;
 
 export const command = {
   name: "pi-trace",
@@ -37,10 +41,59 @@ export const command = {
   fallback: "the current project during the last 30 minutes",
 } as const;
 
+const extractRequestArguments = (code: string): string[] | undefined => {
+  const requests: string[] = [];
+  let searchFrom = 0;
+  while (true) {
+    const callAt = code.indexOf(REQUEST_CALL, searchFrom);
+    if (callAt < 0) break;
+    let cursor = callAt + REQUEST_CALL.length;
+    while (/\s/u.test(code[cursor] ?? "")) cursor += 1;
+    if (code[cursor] !== "(") return undefined;
+
+    const argumentStart = cursor + 1;
+    let depth = 1;
+    let quote: string | undefined;
+    let escaped = false;
+    for (cursor = argumentStart; cursor < code.length; cursor += 1) {
+      const character = code[cursor];
+      if (quote) {
+        if (escaped) escaped = false;
+        else if (character === "\\") escaped = true;
+        else if (character === quote) quote = undefined;
+        continue;
+      }
+      if (character === '"' || character === "'" || character === "`") {
+        quote = character;
+        continue;
+      }
+      if (character === "(") depth += 1;
+      if (character === ")") depth -= 1;
+      if (depth === 0) break;
+    }
+    if (depth !== 0) return undefined;
+    requests.push(code.slice(argumentStart, cursor));
+    searchFrom = cursor + 1;
+  }
+  return requests.length > 0 ? requests : undefined;
+};
+
+const requestIsReadOnly = (request: string): boolean => {
+  const methods = [...request.matchAll(/\bmethod\s*:/giu)];
+  const paths = [...request.matchAll(/\bpath\s*:/giu)];
+  if (methods.length !== 1 || paths.length !== 1) return false;
+
+  const method = PROPERTY_LITERAL("method").exec(request)?.[2]?.toUpperCase();
+  const path = PROPERTY_LITERAL("path").exec(request)?.[2];
+  if (!method || !path) return false;
+  if (method === "GET") return true;
+  return method === "POST" && READ_ONLY_OBSERVABILITY_POST.test(path);
+};
+
 export const cloudflareExecuteIsReadOnly = (code: unknown): boolean => {
-  if (typeof code !== "string" || !code.includes("cloudflare.request")) return false;
-  const methods = [...code.matchAll(METHOD_LITERAL)].map((match) => match[1]?.toUpperCase());
-  return methods.length > 0 && methods.every((method) => method === "GET");
+  if (typeof code !== "string") return false;
+  const requests = extractRequestArguments(code);
+  return Boolean(requests?.every(requestIsReadOnly));
 };
 
 export default function cloudflareAgentTracing(pi: PiExtensionApi): void {
@@ -52,15 +105,15 @@ export default function cloudflareAgentTracing(pi: PiExtensionApi): void {
       "Read Cloudflare configuration, Workers observability, deployments, traces, and documentation.",
   });
 
-  // The package is an investigator, not a deployment or repair tool. Fail closed for
-  // cloudflare_execute unless every statically visible API request is an explicit GET.
+  // The package is an investigator, not a deployment or repair tool. Fail closed unless
+  // each request is an explicit GET or one of Cloudflare's read-only telemetry POST queries.
   pi.on("tool_call", (event) => {
     if (!event.toolName.endsWith(CLOUDFLARE_EXECUTE_SUFFIX)) return undefined;
     if (cloudflareExecuteIsReadOnly(event.input.code)) return undefined;
     return {
       block: true,
       reason:
-        "Cloudflare Agent Tracing is read-only. cloudflare_execute requires explicit GET requests only.",
+        "Cloudflare Agent Tracing is read-only. Use explicit GET requests or the approved Workers Observability telemetry query POST endpoints.",
     };
   });
 
