@@ -1,10 +1,10 @@
 ---
 name: cloudflare-agent-tracing
-description: Investigate Pi Durable and other agent applications on Cloudflare using read-only Workers observability, deployments, Durable Object evidence, model telemetry, and bounded fulfillment evaluation. Use for traces, health, incidents, latency, model cost, errors, recovery, or whether an agent fulfilled a request.
-compatibility: Requires Node.js 22+, a Cloudflare account available through the official Cloudflare MCP, and a local Cloudflare Worker project or an explicit Worker target.
+description: Investigate instrumented Pi Durable applications on Cloudflare using Workers observability, Pi telemetry, Durable Object evidence, model usage, and bounded fulfillment evaluation. Use for traces, health, incidents, latency, model cost, errors, recovery, or whether an agent fulfilled a request.
+compatibility: Requires Node.js 22+, the pi-cloudflare-agent-tracing runtime dependency wired into every production Harness.open(), Workers tracing enabled, and Cloudflare available through the official MCP.
 metadata:
   author: oskarcode
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # Cloudflare agent tracing
@@ -21,11 +21,12 @@ Interpret the first argument as one of `trace`, `health`, `cost`, `evaluate`, or
 
 1. Run `node <skill-directory>/scripts/project-profile.mjs --cwd <project-directory>`.
 2. If the profiler reports multiple Wrangler configurations, select the relevant one from the user's target or ask one focused question. Re-run with `--config <path>` when needed.
-3. Read only the selected Wrangler configuration, relevant composition root, and installed Pi versions as needed.
-4. Check whether custom Pi telemetry is actually passed to `Harness.open()`. Wrangler tracing alone does not prove Pi spans are emitted.
-5. Use the Cloudflare MCP namespace. Read its namespace instructions before querying unfamiliar tools.
-6. Search the Cloudflare OpenAPI schema before an unfamiliar API call.
-7. Use only Cloudflare GET requests. The extension blocks `cloudflare_execute` unless all statically visible requests are explicit GETs.
+3. Require `instrumentation.ready: true`. This means the application depends on `pi-cloudflare-agent-tracing`, Workers observability and traces are enabled, and every discovered production `Harness.open()` passes `telemetry`.
+4. If instrumentation is not ready, stop before production analysis. Report the missing requirements and point to the package's required Worker setup. Platform-only traces are not a substitute for Pi telemetry.
+5. Read only the selected Wrangler configuration, relevant composition root, and installed Pi versions as needed.
+6. Use the Cloudflare MCP namespace. Read its namespace instructions before querying unfamiliar tools.
+7. Search the Cloudflare OpenAPI schema before an unfamiliar API call.
+8. Use only Cloudflare GET requests. The extension blocks `cloudflare_execute` unless all statically visible requests are explicit GETs.
 
 ## Evidence order
 

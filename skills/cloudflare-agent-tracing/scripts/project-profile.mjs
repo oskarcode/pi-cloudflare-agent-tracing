@@ -35,11 +35,16 @@ export async function profileProject(options = {}) {
   const packagePath = configPath
     ? await findUp(dirname(configPath), "package.json", cwd)
     : await findUp(cwd, "package.json", cwd);
-  const packageJson = packagePath
-    ? JSON.parse(await readFile(packagePath, "utf8"))
-    : undefined;
+  const packageJson = packagePath ? JSON.parse(await readFile(packagePath, "utf8")) : undefined;
   const sourceRoot = configPath ? dirname(configPath) : cwd;
   const sourceEvidence = await inspectSource(sourceRoot);
+  const tracingPackage = dependencyVersion(packageJson, "pi-cloudflare-agent-tracing");
+  const instrumentationReady =
+    Boolean(tracingPackage) &&
+    configBoolean(configText, "observability", "enabled") &&
+    configBoolean(configText, "traces", "enabled") &&
+    sourceEvidence.calls.length > 0 &&
+    sourceEvidence.allHarnessCallsWired;
 
   return {
     projectRoot: relative(cwd, sourceRoot) || ".",
@@ -54,6 +59,7 @@ export async function profileProject(options = {}) {
       durable: dependencyVersion(packageJson, "@earendil-works/pi-durable"),
       ai: dependencyVersion(packageJson, "@earendil-works/pi-ai"),
       agents: dependencyVersion(packageJson, "agents"),
+      tracingPackage,
     },
     observability: {
       enabled: configBoolean(configText, "observability", "enabled"),
@@ -61,6 +67,15 @@ export async function profileProject(options = {}) {
     },
     bindings: extractBindings(configText),
     harness: sourceEvidence,
+    instrumentation: {
+      ready: instrumentationReady,
+      requirements: {
+        tracingPackageInstalled: Boolean(tracingPackage),
+        workersObservabilityEnabled: configBoolean(configText, "observability", "enabled"),
+        workersTracingEnabled: configBoolean(configText, "traces", "enabled"),
+        harnessTelemetryWired: sourceEvidence.allHarnessCallsWired,
+      },
+    },
     notes: [
       "Configuration and telemetry detection are source heuristics; confirm relevant source before concluding.",
       "Wrangler tracing does not by itself emit Pi Durable or Pi AI custom spans.",
@@ -89,8 +104,8 @@ async function inspectSource(root) {
     if (!text.includes("Harness.open")) continue;
     const positions = [...text.matchAll(/Harness\.open\s*\(/gu)].map((match) => match.index ?? 0);
     for (const position of positions) {
-      const window = text.slice(position, position + 4_000);
-      const hasTelemetry = /\btelemetry\s*:/u.test(window);
+      const call = extractCall(text, position, 4_000);
+      const hasTelemetry = /\btelemetry\s*(?::|[,}])/u.test(call);
       telemetryWired ||= hasTelemetry;
       harnessCalls.push({ path: relative(root, path), telemetryOptionDetected: hasTelemetry });
     }
@@ -99,8 +114,36 @@ async function inspectSource(root) {
     filesScanned: files.length,
     calls: harnessCalls.slice(0, 20),
     telemetryWired,
+    allHarnessCallsWired:
+      harnessCalls.length > 0 && harnessCalls.every((call) => call.telemetryOptionDetected),
     truncated: files.length >= MAX_SOURCE_FILES,
   };
+}
+
+function extractCall(source, start, maxLength) {
+  const endLimit = Math.min(source.length, start + maxLength);
+  const open = source.indexOf("(", start);
+  if (open < 0 || open >= endLimit) return source.slice(start, endLimit);
+
+  let depth = 0;
+  let quote;
+  let escaped = false;
+  for (let index = open; index < endLimit; index += 1) {
+    const character = source[index];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (character === "\\") escaped = true;
+      else if (character === quote) quote = undefined;
+      continue;
+    }
+    if (character === '"' || character === "'" || character === "`") {
+      quote = character;
+      continue;
+    }
+    if (character === "(") depth += 1;
+    if (character === ")" && --depth === 0) return source.slice(start, index + 1);
+  }
+  return source.slice(start, endLimit);
 }
 
 async function findSourceFiles(root) {
@@ -151,7 +194,12 @@ async function findUp(start, name, boundary) {
   const stop = resolve(boundary);
   while (directory.startsWith(stop)) {
     const candidate = join(directory, name);
-    if (await stat(candidate).then((value) => value.isFile()).catch(() => false)) return candidate;
+    if (
+      await stat(candidate)
+        .then((value) => value.isFile())
+        .catch(() => false)
+    )
+      return candidate;
     if (directory === stop) break;
     directory = dirname(directory);
   }
@@ -179,7 +227,10 @@ function configBoolean(text, section, key) {
   const jsonSection = text.match(
     new RegExp(`["']${escapeRegExp(section)}["']\\s*:\\s*\\{([\\s\\S]*?)\\n\\s*\\}`, "u"),
   )?.[1];
-  if (jsonSection && new RegExp(`["']${escapeRegExp(key)}["']\\s*:\\s*true`, "u").test(jsonSection)) {
+  if (
+    jsonSection &&
+    new RegExp(`["']${escapeRegExp(key)}["']\\s*:\\s*true`, "u").test(jsonSection)
+  ) {
     return true;
   }
   for (const block of tomlSections(text)) {

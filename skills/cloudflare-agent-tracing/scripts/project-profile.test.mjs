@@ -24,6 +24,7 @@ test("profiles a JSONC Pi Durable Worker without project-specific paths", async 
         dependencies: {
           "@earendil-works/pi-durable": "1.5.2",
           "@earendil-works/pi-ai": "1.5.2",
+          "pi-cloudflare-agent-tracing": "0.3.0",
         },
       }),
     );
@@ -46,8 +47,33 @@ test("profiles a JSONC Pi Durable Worker without project-specific paths", async 
     assert.equal(profile.worker, "portable-worker");
     assert.equal(profile.pi.durable, "1.5.2");
     assert.equal(profile.harness.telemetryWired, true);
+    assert.equal(profile.harness.allHarnessCallsWired, true);
+    assert.equal(profile.instrumentation.ready, true);
     assert.deepEqual(profile.bindings, ["SESSIONS"]);
     assert.equal(profile.ambiguousConfiguration, false);
+  });
+});
+
+test("requires every production Harness.open call to wire the tracing package", async () => {
+  await fixture(async (root) => {
+    await mkdir(join(root, "src"), { recursive: true });
+    await writeFile(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { "pi-cloudflare-agent-tracing": "0.3.0" } }),
+    );
+    await writeFile(
+      join(root, "wrangler.jsonc"),
+      '{ "name": "partial", "observability": { "enabled": true, "traces": { "enabled": true } } }',
+    );
+    await writeFile(
+      join(root, "src", "session.ts"),
+      `await Harness.open(storage, { telemetry }, context);\nawait Harness.open(other, options, context);`,
+    );
+
+    const profile = await profileProject({ cwd: root });
+    assert.equal(profile.harness.telemetryWired, true);
+    assert.equal(profile.harness.allHarnessCallsWired, false);
+    assert.equal(profile.instrumentation.ready, false);
   });
 });
 
@@ -83,6 +109,7 @@ class_name = "Agent"
     assert.equal(selected.worker, "second");
     assert.equal(selected.main, "src/index.ts");
     assert.equal(selected.observability.enabled, true);
+    assert.equal(selected.instrumentation.ready, false);
     assert.deepEqual(selected.bindings, ["AGENT"]);
   });
 });

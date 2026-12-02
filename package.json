@@ -1,41 +1,24 @@
 {
   "name": "pi-cloudflare-agent-tracing",
-  "version": "0.2.0",
-  "description": "Read-only Cloudflare observability, health, cost, incident, and fulfillment workflows for Pi Durable projects.",
-  "type": "module",
+  "version": "0.3.0",
+  "description": "Required Cloudflare custom-span runtime and read-only tracing reports for Pi Durable applications.",
+  "keywords": [
+    "agents",
+    "cloudflare",
+    "observability",
+    "pi-durable",
+    "pi-extension",
+    "pi-package"
+  ],
+  "homepage": "https://github.com/oskarcode/pi-cloudflare-agent-tracing#readme",
+  "bugs": {
+    "url": "https://github.com/oskarcode/pi-cloudflare-agent-tracing/issues"
+  },
   "license": "MIT",
   "author": "Oskar Ablimit",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/oskarcode/pi-cloudflare-agent-tracing.git"
-  },
-  "homepage": "https://github.com/oskarcode/pi-cloudflare-agent-tracing#readme",
-  "bugs": {
-    "url": "https://github.com/oskarcode/pi-cloudflare-agent-tracing/issues"
-  },
-  "publishConfig": {
-    "access": "public"
-  },
-  "keywords": [
-    "pi-package",
-    "pi-extension",
-    "cloudflare",
-    "observability",
-    "pi-durable",
-    "agents"
-  ],
-  "pi": {
-    "extensions": [
-      "./extensions/cloudflare-agent-tracing.ts"
-    ],
-    "skills": [
-      "./skills"
-    ]
-  },
-  "scripts": {
-    "test": "node --test test/*.test.mjs runtime/*.test.mjs skills/cloudflare-agent-tracing/scripts/*.test.mjs",
-    "profile": "node skills/cloudflare-agent-tracing/scripts/project-profile.mjs",
-    "render-report": "node skills/cloudflare-agent-tracing/scripts/render-report.mjs"
   },
   "files": [
     "extensions",
@@ -44,7 +27,42 @@
     "README.md",
     "LICENSE"
   ],
+  "type": "module",
+  "exports": {
+    "./cloudflare": {
+      "types": "./runtime/cloudflare-telemetry-context.d.ts",
+      "import": "./runtime/cloudflare-telemetry-context.js",
+      "default": "./runtime/cloudflare-telemetry-context.js"
+    },
+    "./runtime/cloudflare-telemetry-context.js": {
+      "types": "./runtime/cloudflare-telemetry-context.d.ts",
+      "import": "./runtime/cloudflare-telemetry-context.js",
+      "default": "./runtime/cloudflare-telemetry-context.js"
+    },
+    "./runtime/cloudflare-telemetry-context.ts": {
+      "types": "./runtime/cloudflare-telemetry-context.d.ts",
+      "import": "./runtime/cloudflare-telemetry-context.js",
+      "default": "./runtime/cloudflare-telemetry-context.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs runtime/*.test.mjs skills/cloudflare-agent-tracing/scripts/*.test.mjs",
+    "profile": "node skills/cloudflare-agent-tracing/scripts/project-profile.mjs",
+    "render-report": "node skills/cloudflare-agent-tracing/scripts/render-report.mjs"
+  },
   "engines": {
     "node": ">=22"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/cloudflare-agent-tracing.ts"
+    ],
+    "skills": [
+      "./skills"
+    ]
   }
 }

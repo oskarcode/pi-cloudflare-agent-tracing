@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createCloudflareTelemetryContext } from "./cloudflare-telemetry-context.ts";
+import { createCloudflareTelemetryContext } from "pi-cloudflare-agent-tracing/cloudflare";
 
 class NativeSpan {
   attributes = {};
@@ -79,7 +79,10 @@ test("encodes links using trace and span identifiers", async () => {
   await telemetry.startSpan({ name: "parent" }, async (span) => {
     parent = span;
   });
-  await telemetry.startSpan({ name: "child", links: [{ context: parent, attributes: { reason: "queued" } }] }, async () => {});
+  await telemetry.startSpan(
+    { name: "child", links: [{ context: parent, attributes: { reason: "queued" } }] },
+    async () => {},
+  );
 
   assert.deepEqual(tracing.spans[1].attributes, {
     "link.0.trace_id": "trace-1",

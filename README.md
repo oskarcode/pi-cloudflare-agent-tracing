@@ -1,6 +1,6 @@
 # Pi Cloudflare Agent Tracing
 
-A dependency-free Pi package for read-only investigation of Pi Durable and other agent applications running on Cloudflare.
+A Pi package and required Worker runtime adapter for content-safe tracing of Pi Durable applications running on Cloudflare.
 
 It adds:
 
@@ -23,19 +23,58 @@ The package registers Cloudflare's official MCP server, applies an evidence-firs
 - Queries deployments, versions, bindings, logs, traces, and bounded metrics.
 - Evaluates deterministic fulfillment from normalized, content-free evidence.
 - Summarizes Pi Durable-shaped context exports without transcript or tool content.
-- Includes an optional Cloudflare custom-span adapter for future runtime integration.
+- Emits `pi.durable.*` and `pi.ai.*` spans through Cloudflare Workers custom spans.
+- Requires the runtime adapter on every production `Harness.open()` before investigations run.
 
 It does **not** deploy, repair state, mutate Cloudflare resources, or create diagnostic endpoints.
 
 ## Install
 
-### Install from npm
+### 1. Install the Pi investigation package
 
 ```bash
 pi install npm:pi-cloudflare-agent-tracing
 ```
 
 The `pi-package` keyword makes the published package eligible for discovery in the [Pi package gallery](https://pi.dev/packages).
+
+### 2. Install the required Worker runtime dependency
+
+From every Pi Durable Worker project that will be investigated:
+
+```bash
+pnpm add pi-cloudflare-agent-tracing
+# or: npm install pi-cloudflare-agent-tracing
+```
+
+Enable Workers observability and tracing:
+
+```jsonc
+{
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true },
+  },
+}
+```
+
+Wire the package into every production `Harness.open()`:
+
+```ts
+import { tracing } from "cloudflare:workers";
+import { createCloudflareTelemetryContext } from "pi-cloudflare-agent-tracing/cloudflare";
+
+const harness = await Harness.open(
+  storage,
+  {
+    ...harnessOptions,
+    telemetry: createCloudflareTelemetryContext(tracing),
+  },
+  context,
+);
+```
+
+The profiler requires all three conditions—the dependency, Workers tracing, and `Harness.open()` wiring. Investigation commands stop with setup guidance when any condition is missing because platform traces alone do not provide Pi execution telemetry.
 
 ### Try from a local checkout
 
@@ -62,7 +101,7 @@ pi install /absolute/path/to/pi-cloudflare-agent-tracing
 The same package can be installed from Git:
 
 ```bash
-pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.2.0
+pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.3.0
 ```
 
 Use a pinned release tag or commit for reproducible investigations.
@@ -109,7 +148,7 @@ Each saved report produces matching `.md`, content-free `.json`, and standalone 
 ```text
 slash command
   → extension dispatches /skill:cloudflare-agent-tracing
-  → skill profiles the selected local Worker
+  → skill verifies required Pi runtime instrumentation
   → Cloudflare MCP performs bounded GET queries
   → optional authorized diagnostics provide durable evidence
   → evaluator produces a content-free verdict
@@ -120,7 +159,7 @@ The extension and skill have different responsibilities:
 - `extensions/cloudflare-agent-tracing.ts` owns executable Pi wiring, command registration, MCP registration, queue behavior, and the read-only gate.
 - `skills/cloudflare-agent-tracing/SKILL.md` owns investigation policy, evidence order, privacy rules, and report structure.
 - `skills/cloudflare-agent-tracing/scripts/` contains dependency-free local evidence utilities.
-- `runtime/` contains an optional application telemetry adapter; it is never wired automatically.
+- `runtime/` contains the required Worker adapter that forwards Pi telemetry to Cloudflare custom spans.
 
 ## Project discovery
 
@@ -138,9 +177,9 @@ node skills/cloudflare-agent-tracing/scripts/project-profile.mjs \
   --config apps/agent/wrangler.jsonc
 ```
 
-Source discovery is bounded and excludes build output, dependencies, and hidden directories. It searches common TypeScript and JavaScript files for `Harness.open()` and reports whether a nearby `telemetry:` option was detected.
+Source discovery is bounded and excludes build output, dependencies, and hidden directories. It searches common TypeScript and JavaScript files for every production `Harness.open()` and reports whether each call passes `telemetry:`. `instrumentation.ready` is true only when the package dependency and Wrangler tracing settings are also present.
 
-The profiler is heuristic evidence, not runtime proof.
+The profiler is heuristic setup evidence. A sampled production span remains the runtime proof.
 
 ## Fulfillment evaluation
 
@@ -195,19 +234,15 @@ node skills/cloudflare-agent-tracing/scripts/summarize-session-context.mjs \
 
 The summary retains IDs, roles, tool names/statuses, stop reasons, token counts, and reported cost. It removes text, thinking, tool arguments, and tool results.
 
-## Optional Pi telemetry adapter
+## Required Pi telemetry adapter
 
-`runtime/cloudflare-telemetry-context.ts` structurally implements Pi's telemetry context over Cloudflare Workers custom spans without importing project packages.
+`pi-cloudflare-agent-tracing/cloudflare` structurally implements Pi's telemetry context over Cloudflare Workers custom spans without importing project packages. It must be passed to every production `Harness.open()`.
 
-It is reference application code, not an automatically loaded Pi extension. Before integrating it into a long-lived Durable Object:
+Pi Durable emits content-free admission, phase, task, tool, recovery, and commit evidence. Pi AI emits model, timing, usage, and cost evidence when the provider supplies it. The adapter redacts error messages by default. Workers custom spans do not expose native event and link APIs, so bounded events and links are encoded as attributes.
 
-1. Verify invocation-scoped tracing behavior under workerd.
-2. Cover HTTP, RPC, WebSocket, alarms, retries, and resumed tasks.
-3. Keep error-message recording disabled unless content safety is established.
-4. Pass the adapter as `telemetry` to `Harness.open()`.
-5. Verify expected `pi.durable.*` and `pi.ai.*` spans in a bounded production smoke.
+The package never persists a telemetry context in Durable Object state. Cloudflare's `tracing.enterSpan()` uses the active JavaScript async context for request-time nesting; resumed Durable Object work can begin a new trace when no caller span exists.
 
-Workers custom spans currently lack native event and link APIs, so bounded events and links are encoded as attributes.
+After integration, verify the adapter under workerd and then prove expected `pi.durable.*` and `pi.ai.*` spans with one bounded, authorized production smoke before relying on the reports.
 
 ## Security model
 
@@ -237,7 +272,8 @@ skills/cloudflare-agent-tracing/scripts/
   render-report.mjs
 skills/cloudflare-agent-tracing/references/
   report.example.json
-runtime/cloudflare-telemetry-context.ts
+runtime/cloudflare-telemetry-context.js
+runtime/cloudflare-telemetry-context.d.ts
 test/extension.test.mjs
 ```
 
