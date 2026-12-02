@@ -29,6 +29,14 @@ It does **not** deploy, repair state, mutate Cloudflare resources, or create dia
 
 ## Install
 
+### Install from npm
+
+```bash
+pi install npm:pi-cloudflare-agent-tracing
+```
+
+The `pi-package` keyword makes the published package eligible for discovery in the [Pi package gallery](https://pi.dev/packages).
+
 ### Try from a local checkout
 
 ```bash
@@ -51,7 +59,7 @@ This writes the package declaration to the target project's `.pi/settings.json`.
 pi install /absolute/path/to/pi-cloudflare-agent-tracing
 ```
 
-After this repository is published, the same package can be installed from Git:
+The same package can be installed from Git:
 
 ```bash
 pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.1.0

@@ -4,8 +4,21 @@
   "description": "Read-only Cloudflare observability, health, cost, incident, and fulfillment workflows for Pi Durable projects.",
   "type": "module",
   "license": "MIT",
+  "author": "Oskar Ablimit",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oskarcode/pi-cloudflare-agent-tracing.git"
+  },
+  "homepage": "https://github.com/oskarcode/pi-cloudflare-agent-tracing#readme",
+  "bugs": {
+    "url": "https://github.com/oskarcode/pi-cloudflare-agent-tracing/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "keywords": [
     "pi-package",
+    "pi-extension",
     "cloudflare",
     "observability",
     "pi-durable",
