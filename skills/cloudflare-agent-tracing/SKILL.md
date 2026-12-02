@@ -1,0 +1,127 @@
+---
+name: cloudflare-agent-tracing
+description: Investigate Pi Durable and other agent applications on Cloudflare using read-only Workers observability, deployments, Durable Object evidence, model telemetry, and bounded fulfillment evaluation. Use for traces, health, incidents, latency, model cost, errors, recovery, or whether an agent fulfilled a request.
+compatibility: Requires Node.js 22+, a Cloudflare account available through the official Cloudflare MCP, and a local Cloudflare Worker project or an explicit Worker target.
+metadata:
+  author: oskarcode
+  version: "0.1.0"
+---
+
+# Cloudflare agent tracing
+
+Investigate from evidence. Never mutate Cloudflare resources, deploy code, alter Durable Object state, or expose private conversation content.
+
+Resolve relative paths in this skill against the directory containing this `SKILL.md`, not the current project.
+
+## Inputs
+
+Interpret the first argument as one of `trace`, `health`, `cost`, `evaluate`, or `incident`. The rest identifies a Worker, request/Ray/trace/conversation/submission ID, deployment, or bounded time range. If the target is ambiguous, profile the local project before asking one focused question.
+
+## Start locally
+
+1. Run `node <skill-directory>/scripts/project-profile.mjs --cwd <project-directory>`.
+2. If the profiler reports multiple Wrangler configurations, select the relevant one from the user's target or ask one focused question. Re-run with `--config <path>` when needed.
+3. Read only the selected Wrangler configuration, relevant composition root, and installed Pi versions as needed.
+4. Check whether custom Pi telemetry is actually passed to `Harness.open()`. Wrangler tracing alone does not prove Pi spans are emitted.
+5. Use the Cloudflare MCP namespace. Read its namespace instructions before querying unfamiliar tools.
+6. Search the Cloudflare OpenAPI schema before an unfamiliar API call.
+7. Use only Cloudflare GET requests. The extension blocks `cloudflare_execute` unless all statically visible requests are explicit GETs.
+
+## Evidence order
+
+Use the cheapest authoritative source first:
+
+1. Local source and selected Wrangler configuration.
+2. Worker identity, current deployment/version, bindings, routes, and observability settings.
+3. Workers logs and traces for the requested bounded time range.
+4. AI Gateway, provider, or Pi usage telemetry when available.
+5. Bounded authorized application diagnostics only when infrastructure evidence cannot answer the question.
+6. Documentation search for API semantics or known limitations.
+
+Do not infer that a missing span means success or failure. Sampling, retention, deployment changes, missing instrumentation, authorization, and late ingestion can all create gaps.
+
+## Correlation
+
+Prefer exact joins in this order: trace ID, Ray ID, deployment/version ID, request ID, Pi submission ID, task ID, conversation ID, then a narrow timestamp window. Label every temporal join as an inference.
+
+For Dynamic Workers, inspect dispatcher and dispatched Worker separately and verify propagation. For Durable Objects, inspect RPC/invocation evidence and bounded application diagnostics. Never invent or expose arbitrary remote SQL or transcript endpoints.
+
+## Modes
+
+### Trace
+
+Reconstruct only evidence-backed stages: edge request, Worker, Durable Object/RPC, Pi submission or task, model call, tools/subrequests, storage/commit, and streaming. Mark absent stages as unavailable.
+
+### Health
+
+Measure outcomes, exceptions, cancellations, latency, CPU/wall time, deployment boundaries, authorization failures, task faults, retries, recovery, and alarm gaps. Distinguish successful Pi Durable recovery from terminal failure.
+
+### Cost
+
+Use provider- or Pi-reported token and `cost.total` data when present. Label catalog estimates separately. Never present a precise total from sampled or incomplete telemetry.
+
+### Evaluate
+
+Tracing cannot establish semantic fulfillment by itself. Normalize deterministic evidence and run:
+
+```bash
+node <skill-directory>/scripts/evaluate.mjs /tmp/agent-evaluation.json
+```
+
+Use `references/evaluation-input.example.json` as the content-free contract. Check:
+
+- submission settled `done`, not `unanswered`;
+- final committed answer exists;
+- required tools succeeded;
+- required durable side effects exist;
+- explicit constraints were met;
+- no terminal failure invalidated the outcome.
+
+Only use semantic evidence when the user authorized content inspection and an existing authorized application path provides it. If semantic evidence is unavailable, return `indeterminate` when appropriate.
+
+### Incident
+
+Combine bounded trace and health evidence into a timeline, impact statement, recovery assessment, and prioritized recommendations. Do not perform repairs.
+
+## Optional application evidence
+
+This package deliberately has no project-specific transcript reader. If the target project already provides a narrow, authorized diagnostic export, keep its raw output in `/tmp`, summarize it immediately, and delete it after use.
+
+For Pi Durable-shaped context exports, use:
+
+```bash
+node <skill-directory>/scripts/summarize-session-context.mjs /tmp/session-context.json
+```
+
+The summarizer removes transcript text, thinking, tool arguments, and tool results. Do not save raw private content in reports.
+
+If no authorized diagnostic path exists, do not create one during an investigation. Report fulfillment as `indeterminate` when infrastructure evidence is insufficient.
+
+## Cloudflare query rules
+
+- Bound every time range and page count.
+- Query observability keys before selecting unfamiliar fields.
+- Select only fields needed for the report.
+- Avoid broad event output that may include request headers or private payloads.
+- Stop on authorization errors and state the missing permission.
+- Do not use POST, PUT, PATCH, or DELETE.
+- Do not expose tokens, headers, emails, prompts, completions, tool arguments/results, or attachment contents.
+
+## Output contract
+
+Return a concise report with:
+
+1. **Verdict and confidence**
+2. **Scope** — Worker, environment, deployment, exact UTC time range
+3. **Request path** — evidence-backed stages only
+4. **Failures and recovery**
+5. **Latency**
+6. **Cost**
+7. **Fulfillment** — `fulfilled`, `partial`, `not_fulfilled`, or `indeterminate`
+8. **Durable state evidence** — bounded and authorized
+9. **Recommendations** — prioritized; no automatic mutations
+10. **Evidence and limitations** — IDs, queries, sampling gaps, unavailable sources
+
+Distinguish observations from hypotheses. Every conclusion must name its evidence. Local source inspection alone is not production verification.
+
+When asked to save a report, write Markdown and content-free JSON under the target project's `.pi/agent-tracing-reports/`. Never save transcript text there.

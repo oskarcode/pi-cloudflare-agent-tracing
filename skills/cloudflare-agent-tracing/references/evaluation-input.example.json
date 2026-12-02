@@ -1,0 +1,24 @@
+{
+  "target": {
+    "worker": "pi-durable-family-agent",
+    "submissionId": 123,
+    "conversationId": 456
+  },
+  "submissionStatus": "done",
+  "finalAnswerPresent": true,
+  "requiredTools": [
+    { "name": "example_read_tool", "required": true, "status": "succeeded" }
+  ],
+  "requiredEffects": [
+    { "name": "record committed", "required": true, "status": "verified" }
+  ],
+  "constraints": [
+    { "name": "read-only", "status": "met" }
+  ],
+  "terminalFailures": [],
+  "semanticJudge": {
+    "verdict": "indeterminate",
+    "score": null,
+    "rubricVersion": "v1"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "pi-cloudflare-agent-tracing",
+  "version": "0.1.0",
+  "description": "Read-only Cloudflare observability, health, cost, incident, and fulfillment workflows for Pi Durable projects.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "pi-package",
+    "cloudflare",
+    "observability",
+    "pi-durable",
+    "agents"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions/cloudflare-agent-tracing.ts"
+    ],
+    "skills": [
+      "./skills"
+    ]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs runtime/*.test.mjs skills/cloudflare-agent-tracing/scripts/*.test.mjs",
+    "profile": "node skills/cloudflare-agent-tracing/scripts/project-profile.mjs"
+  },
+  "files": [
+    "extensions",
+    "skills",
+    "runtime",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}
