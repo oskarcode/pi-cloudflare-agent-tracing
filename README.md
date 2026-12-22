@@ -102,7 +102,7 @@ pi install /absolute/path/to/pi-cloudflare-agent-tracing
 The same package can be installed from Git:
 
 ```bash
-pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.5.1
+pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.5.2
 ```
 
 Use a pinned release tag or commit for reproducible investigations.
