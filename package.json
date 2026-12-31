@@ -1,6 +1,6 @@
 {
   "name": "pi-cloudflare-agent-tracing",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "Required Cloudflare custom-span runtime and read-only tracing reports for Pi Durable applications.",
   "keywords": [
     "agents",
@@ -21,6 +21,7 @@
     "url": "git+https://github.com/oskarcode/pi-cloudflare-agent-tracing.git"
   },
   "files": [
+    "evaluation",
     "extensions",
     "skills",
     "runtime",
@@ -44,7 +45,12 @@
       "import": "./runtime/cloudflare-telemetry-context.js",
       "default": "./runtime/cloudflare-telemetry-context.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./evaluation": {
+      "types": "./evaluation/index.d.ts",
+      "import": "./evaluation/index.js",
+      "default": "./evaluation/index.js"
+    }
   },
   "publishConfig": {
     "access": "public"

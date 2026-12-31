@@ -4,7 +4,7 @@ description: Investigate instrumented Pi Durable applications on Cloudflare usin
 compatibility: Requires Node.js 22+, the pi-cloudflare-agent-tracing runtime dependency wired into every production Harness.open(), Workers tracing enabled, and Cloudflare available through the official MCP.
 metadata:
   author: oskarcode
-  version: "0.5.2"
+  version: "0.6.0"
 ---
 
 # Cloudflare agent tracing
@@ -116,6 +116,8 @@ Tracing cannot establish semantic fulfillment by itself. For an exact turn with 
 ```bash
 node <skill-directory>/scripts/evaluate.mjs /tmp/agent-evaluation.json
 ```
+
+For telemetry alone pass the same script a JSON object with `events` (at most 500 sanitized nested Workers OTEL events) and `truncated`. Use its shared evaluation findings before requesting more detail. A successful span or admission is not settlement. Report coverage and candidate repeats separately from verified effects. Compare matched windows via the package's `compareEvaluations` export; missing evidence is not success or permission to change anything.
 
 Use `references/evaluation-input.example.json` as the content-free contract. Check settlement, final committed answer, required tools, required durable effects, explicit constraints, and terminal failures. Only use semantic evidence when the user authorized content inspection and an existing authorized application path provides it. Otherwise report `indeterminate` when appropriate.
 

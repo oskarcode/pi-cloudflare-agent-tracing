@@ -102,7 +102,7 @@ pi install /absolute/path/to/pi-cloudflare-agent-tracing
 The same package can be installed from Git:
 
 ```bash
-pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.5.2
+pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.6.0
 ```
 
 Use a pinned release tag or commit for reproducible investigations.
@@ -279,3 +279,19 @@ test/extension.test.mjs
 - Cloudflare Workers observability for production evidence
 
 Pi Durable provides the task, recovery, model, usage, and durable outcome evidence required by the unified trace report.
+
+## Content-free evaluations (0.6)
+
+```js
+import { normalizeEvidence, reconstructTurns, evaluateRuns, compareEvaluations } from "pi-cloudflare-agent-tracing/evaluation";
+const spans = normalizeEvidence(events); // ≤500 sanitized Workers OTEL event records
+const runs = reconstructTurns(spans);
+const report = evaluateRuns(runs, { truncated, readTools: ["read_document"], discoveryTools: ["list_skills"], toolKinds: { read_document: "local", web_search: "remote" } });
+const comparison = compareEvaluations(previousReport, report);
+```
+
+Use the CLI above with `{ "events": [...], "truncated": false }` for this report, or its original fulfillment evidence input. No Node built-ins, credentials, network or model access in the evaluation export. Supply numeric millisecond timestamps, nested OTEL attributes and content-free events only. Keep intermediate spans and runs internal; report findings contain at most three trace references per rule, not tool arguments, object identities or error messages.
+
+One envelope per trace, joining an alarm's settlement only by an exact, unambiguous Durable Object + submission match. Multiple submissions in one trace are ambiguous rather than guessed. Admission or a successful span never implies settlement. Only explicit Pi `done` and `unanswered` are terminal. Missing outcomes stay unknown. Complete means visible admission, conversation, model, settlement, identifiable tool steps and, for done, an answer ID. It cannot establish full sampling, fulfillment or external effects. Mark truncated input even when individual envelopes look complete. Use equal, adjacent windows and consistent filters/rules; no deltas for partial, empty or capped samples.
+
+Tool phases deduplicate by task, then call ID. Slow-tool candidates require an explicit local (>300 ms) or remote (>3 s) classification. Other diagnostics include repeated faults, resumed phases, cache drops, input growth, slow models (>15 s), long traces (>25 s or >8 generations), repeated reads/discovery and repeated successful skill activations with an opaque revision marker. Optional `requiredTools` checks for missing verification only on complete, uncapped envelopes and emits candidates, never a judgment. No configured read list or marker means no corresponding candidate. Different arguments, revisions, freshness requests, lost context and authorization can justify repeats. A suggestion is not permission to act. Semantic fulfillment requires separate authorized evidence; a failed required check can no longer score as fulfilled.
