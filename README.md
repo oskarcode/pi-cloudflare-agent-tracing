@@ -102,7 +102,7 @@ pi install /absolute/path/to/pi-cloudflare-agent-tracing
 The same package can be installed from Git:
 
 ```bash
-pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.6.0
+pi install git:github.com/oskarcode/pi-cloudflare-agent-tracing@v0.7.0
 ```
 
 Use a pinned release tag or commit for reproducible investigations.
@@ -294,4 +294,19 @@ Use the CLI above with `{ "events": [...], "truncated": false }` for this report
 
 One envelope per trace, joining an alarm's settlement only by an exact, unambiguous Durable Object + submission match. Multiple submissions in one trace are ambiguous rather than guessed. Admission or a successful span never implies settlement. Only explicit Pi `done` and `unanswered` are terminal. Missing outcomes stay unknown. Complete means visible admission, conversation, model, settlement, identifiable tool steps and, for done, an answer ID. It cannot establish full sampling, fulfillment or external effects. Mark truncated input even when individual envelopes look complete. Use equal, adjacent windows and consistent filters/rules; no deltas for partial, empty or capped samples.
 
-Tool phases deduplicate by task, then call ID. Slow-tool candidates require an explicit local (>300 ms) or remote (>3 s) classification. Other diagnostics include repeated faults, resumed phases, cache drops, input growth, slow models (>15 s), long traces (>25 s or >8 generations), repeated reads/discovery and repeated successful skill activations with an opaque revision marker. Optional `requiredTools` checks for missing verification only on complete, uncapped envelopes and emits candidates, never a judgment. No configured read list or marker means no corresponding candidate. Different arguments, revisions, freshness requests, lost context and authorization can justify repeats. A suggestion is not permission to act. Semantic fulfillment requires separate authorized evidence; a failed required check can no longer score as fulfilled.
+Tool phases deduplicate by session, tool and task (falling back to call ID). Local lookups are slow over 300 ms; everything else, including unclassified external tools, over 3 s. Individual faults and missing model attribution surface even without settlement. Ambiguous or unidentified roots produce root findings only, never guessed turn outcomes. Other diagnostics include repeated faults, resumed phases, cache drops, input growth, slow models (>15 s), long traces (>25 s or >8 generations), repeated reads/discovery and repeated successful skill activations with an opaque revision marker. Optional `requiredTools` checks for missing verification only on complete, uncapped envelopes and emits candidates, never a judgment. No configured read list or marker means no corresponding candidate. Different arguments, revisions, freshness requests, lost context and authorization can justify repeats. A suggestion is not permission to act. Semantic fulfillment requires separate authorized evidence; a failed required check can no longer score as fulfilled.
+
+### Broad windows and accounting (0.7)
+
+```js
+import { investigateWindow, investigationDetails } from "pi-cloudflare-agent-tracing/evaluation";
+const {events, truncated, retrieval} = await investigateWindow(fromMs, toMs, readPage);
+const runs = reconstructTurns(normalizeEvidence(events));
+const review = { ...evaluateRuns(runs, { truncated }), ...investigationDetails(runs), retrieval };
+```
+
+Supply a read-only `readPage(fromMs, toMs)` returning `{events, truncated}` for a half-open interval, with at most 500 content-free events. Keep session aliases stable within one investigation only. The library never opens a connection. It replaces the widest capped interval with its halves until no eligible interval remains or seven reads have been made. It never adds parent counts to child counts. Intervals of one minute or less aren't split. Any remaining truncation or cut to fit the 500-event combined budget stays visible. A failed read fails the investigation. The longest steps and fault examples are bounded, not a census; overlapping step durations aren't wall time.
+
+`cacheMetrics(input, read, write)` exposes both the historical `cacheHitRatePct` (read / (input + read)) and `cacheReadSharePct` (read / (input + read + write)). Totals cover observed spans, including partial roots. Costs exclude unpriced calls and include identified estimates; no priced or estimated calls means null, not a zero bill. Model IDs support the Workers AI `@cf/vendor/model` form without allowing arbitrary @ labels. Only fixed `failure.type` codes are accepted, not raw exception text.
+
+Input/continue submissions can describe a caller via the first Pi link to a unique tool phase on the same known object. Caller links never merge traces or settle a parent. The project profiler skips non-production `benchmarks/` just like tests. It is a heuristic; verify production wiring at the actual entrypoint.

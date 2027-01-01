@@ -1,6 +1,15 @@
-export { normalizeEvidence, reconstructTurns } from "./turns.js";
+import { cacheMetrics } from "./turns.js";
+
+export { investigateWindow, investigationDetails } from "./investigation.js";
+export { FAILURE_TYPES, cacheMetrics, normalizeEvidence, reconstructTurns } from "./turns.js";
 export { evaluate } from "./fulfillment.js";
 
+const faultRules = new Map([
+  ["submit_fault", "execution.submit-fault"],
+  ["phase_fault", "execution.phase-fault"],
+  ["tool_fault", "execution.tool-fault"],
+  ["model_error", "execution.model-error"],
+]);
 const round = (x) => Number(x.toFixed(6));
 const average = (items, key) =>
   items.length ? round(items.reduce((sum, item) => sum + item[key], 0) / items.length) : null;
@@ -11,44 +20,57 @@ export function evaluateRuns(runs, options = {}) {
   const revisions = new Set();
   for (const r of [...runs].reverse()) {
     const seen = new Set();
+    const scope = r.ambiguous || r.submissionId == null ? "root" : "turn";
     if (r.compaction) revisions.clear();
     function mark(rule, classification = "observed") {
-      const item = findings.get(rule) ?? {
+      const key = scope + ":" + rule;
+      const item = findings.get(key) ?? {
+        scope,
         rule,
         classification,
         occurrences: 0,
+        affectedRoots: 0,
         affectedTurns: 0,
         evidenceRefs: [],
       };
       item.occurrences++;
       if (!seen.has(rule)) {
-        item.affectedTurns++;
+        item.affectedRoots++;
+        if (scope === "turn") item.affectedTurns++;
         seen.add(rule);
         item.evidenceRefs.unshift(r.traceId);
         item.evidenceRefs.length = Math.min(3, item.evidenceRefs.length);
       }
-      findings.set(rule, item);
+      findings.set(key, item);
     }
-    if (r.ambiguous) {
-      mark("execution.ambiguous");
-      continue;
+    // Span observations survive an ambiguous envelope. Cross-step inferences don't.
+    const faults = new Set();
+    for (const a of r.anomalies) {
+      const rule = faultRules.get(a.kind);
+      if (!rule) {
+        if (a.kind === "prompt_cache_drop" && scope === "turn") mark("cost.cache-drop");
+        continue;
+      }
+      mark(rule);
+      const key = rule + ":" + (a.tool ?? a.model ?? "");
+      if (scope === "turn" && faults.has(key)) mark("execution.repeated-failure");
+      faults.add(key);
     }
+    for (const s of r.steps) {
+      if (s.kind === "model") {
+        if (s.unattributed) mark("execution.missing-model-attribution");
+        if (s.durationMs > 15000) mark("performance.slow-model");
+      } else if (s.durationMs > (options.toolKinds?.[s.tool] === "local" ? 300 : 3000)) {
+        mark("performance.slow-tool");
+      }
+    }
+    if (r.ambiguous) mark("execution.ambiguous");
+    if (r.resumed) mark("execution.resumed");
+    if (scope === "root") continue;
     if (r.outcome === "unanswered") mark("execution.unanswered");
     if (r.outcome === "unknown" && r.admitted) mark("execution.missing-settlement");
     if (r.outcome === "completed" && !r.answerEntryId) mark("execution.missing-answer-evidence");
-    if (r.resumed) mark("execution.resumed");
     if (r.modelCalls > 8 || r.durationMs > 25000) mark("performance.long-run", "candidate");
-    const faults = new Set(),
-      reads = new Set();
-    for (const a of r.anomalies) {
-      if (a.kind === "prompt_cache_drop") {
-        mark("cost.cache-drop");
-        continue;
-      }
-      const key = a.tool ?? a.model;
-      if (faults.has(key)) mark("execution.repeated-failure");
-      faults.add(key);
-    }
     if (faults.size && r.outcome === "completed" && r.answerEntryId)
       mark("execution.answer-after-fault");
     if (
@@ -63,19 +85,16 @@ export function evaluateRuns(runs, options = {}) {
       )
     )
       mark("behavior.missing-verification", "candidate");
+    const reads = new Set();
     let prev;
     for (const s of r.steps) {
       if (s.kind === "model") {
-        if (s.durationMs > 15000) mark("performance.slow-model");
         const tokens = s.inTok + s.cacheRead + s.cacheWrite;
         if (prev && tokens - prev > 10000 && tokens > 1.5 * prev)
           mark("cost.context-growth", "candidate");
         prev = tokens;
         continue;
       }
-      const kind = options.toolKinds?.[s.tool];
-      if (s.durationMs > (kind === "remote" ? 3000 : kind === "local" ? 300 : Infinity))
-        mark("performance.slow-tool");
       if (s.failed || s.outcome !== "done") continue;
       if (s.tool === "activate_skill" && s.revision) {
         const key = JSON.stringify([r.session ?? r.traceId, r.conversationId, s.revision]);
@@ -96,7 +115,13 @@ export function evaluateRuns(runs, options = {}) {
   const complete = runs.filter((r) => r.coverage === "complete");
   const times = complete.map((r) => r.durationMs).sort((a, b) => a - b);
   const counts = { completed: 0, unanswered: 0, unknown: 0 };
+  const sum = (key) => runs.reduce((n, r) => n + r[key], 0);
   for (const run of runs) counts[run.outcome]++;
+  const inputTokens = sum("inputTokens"),
+    cacheReadTokens = sum("cacheReadTokens"),
+    cacheWriteTokens = sum("cacheWriteTokens"),
+    pricedCalls = sum("pricedCalls"),
+    estimatedCalls = sum("estimatedCalls");
   return {
     schemaVersion: 1,
     coverage: {
@@ -120,14 +145,27 @@ export function evaluateRuns(runs, options = {}) {
         complete.filter((r) => !r.unpricedCalls),
         "costTotalUsd",
       ),
-      estimatedCalls: runs.reduce((n, r) => n + r.estimatedCalls, 0),
-      unpricedCalls: runs.reduce((n, r) => n + r.unpricedCalls, 0),
+      inputTokens,
+      outputTokens: sum("outputTokens"),
+      cacheReadTokens,
+      cacheWriteTokens,
+      totalTokens: sum("totalTokens"),
+      ...cacheMetrics(inputTokens, cacheReadTokens, cacheWriteTokens),
+      costTotalUsd: pricedCalls + estimatedCalls ? round(sum("costTotalUsd")) : null,
+      pricedCalls,
+      estimatedCalls,
+      unpricedCalls: sum("unpricedCalls"),
+      unattributedModelCalls: sum("unattributedModelCalls"),
     },
     findings: [...findings.values()].sort(
-      (a, b) => b.affectedTurns - a.affectedTurns || a.rule.localeCompare(b.rule),
+      (a, b) =>
+        b.affectedRoots - a.affectedRoots ||
+        a.rule.localeCompare(b.rule) ||
+        a.scope.localeCompare(b.scope),
     ),
     limitations: [
       "Sampled traces, not a traffic census. Timing and means use complete trace envelopes only. Completion is not fulfillment.",
+      "Token and cost totals cover observed spans, including partial traces. Cost includes estimates and excludes unpriced calls.",
       "Repeated operations are candidates; arguments, intent, freshness and business effects are not inferred.",
       ...(!runs.length ? ["No evidence available."] : []),
       ...(options.truncated

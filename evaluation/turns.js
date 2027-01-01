@@ -9,8 +9,33 @@ const amount = (value) =>
   Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : 0;
 const label = (value) =>
   typeof value === "string" && /^[\w./:+=-]{1,160}$/.test(value) ? value : undefined;
+const modelLabel = (value) =>
+  typeof value === "string" && value.length <= 160 && /^@cf\/[\w.-]+\/[\w.-]+$/.test(value)
+    ? value
+    : label(value);
 const money = (n) => Number(n.toFixed(6));
 const unique = (values) => [...new Set(values.filter((v) => v != null))];
+
+// Failure labels are intentional categories. Never copy arbitrary names, reasons, or thrown values.
+export const FAILURE_TYPES = Object.freeze([
+  "resource_not_found",
+  "invalid_request",
+  "edit_failed",
+  "deployment_failed",
+  "provider_error",
+  "task_failed",
+  "task_orphaned",
+  "task_faulted",
+]);
+
+// Keep the historical hit rate; cache writes count only in the full prompt share.
+export function cacheMetrics(input, cacheRead, cacheWrite) {
+  const percent = (total) => (total ? Number(((cacheRead * 100) / total).toFixed(1)) : 0);
+  return {
+    cacheHitRatePct: percent(input + cacheRead),
+    cacheReadSharePct: percent(input + cacheRead + cacheWrite),
+  };
+}
 
 export function normalizeEvidence(events) {
   if (!Array.isArray(events) || events.length > 500)
@@ -79,9 +104,16 @@ export function normalizeEvidence(events) {
       tool: label(s.tool?.name),
       call: label(s.tool?.call_id),
       revision: label(s.skill?.revision),
+      category: FAILURE_TYPES.includes(s.failure?.type) ? s.failure.type : undefined,
       error: meta?.spanStatus === "error" || Boolean(s.error?.name) || s.outcome === "faulted",
       resumed: s.resumed === true,
     };
+    // Pi Durable adds the caller first for input/continue. Later links can be steering.
+    if (span.name === "pi.durable.submit" && ["input", "continue"].includes(span.type)) {
+      const caller = s.link?.[0];
+      span.callerTrace = label(caller?.trace_id);
+      span.callerSpan = label(caller?.span_id);
+    }
     if (s.name === "pi.ai.request") {
       const usage = s.usage,
         u = amount(usage?.input),
@@ -89,7 +121,7 @@ export function normalizeEvidence(events) {
         cache = amount(usage?.cache_read),
         write = amount(usage?.cache_write);
       const model =
-        label(
+        modelLabel(
           s.model?.id ??
             s.model ??
             s.response?.model ??
@@ -113,7 +145,7 @@ export function normalizeEvidence(events) {
         totalTokens: amount(usage?.total_tokens) || u + o + cache + write,
         costUsd: Number.isFinite(raw) && raw >= 0 ? raw : null,
         failed: span.error || stopReason === "error",
-        unattributed: model === "unknown" && provider === "unknown" && !(u + o + cache + write),
+        unattributed: model === "unknown" || model === "unset",
       };
     }
     spans.push(span);
@@ -124,10 +156,15 @@ export function normalizeEvidence(events) {
 // Group by exact trace. Numeric IDs are local to a Durable Object: never join across traces by ID or timestamp.
 export function reconstructTurns(spans, options = {}) {
   const groups = new Map();
+  const callers = new Map();
   for (const span of spans) {
     if (options.traceId && span.traceId !== options.traceId) continue;
     if (!groups.has(span.traceId)) groups.set(span.traceId, []);
     groups.get(span.traceId).push(span);
+    if (span.spanId) {
+      const key = span.traceId + "|" + span.spanId;
+      callers.set(key, callers.has(key) ? null : span);
+    }
   }
   // An alarm may start a new root. Attach only a uniquely identified settlement
   // to one admission on the very same DO, never by a local submission ID alone.
@@ -167,6 +204,28 @@ export function reconstructTurns(spans, options = {}) {
           (!seen.has(s.traceId + "|" + s.spanId) && seen.add(s.traceId + "|" + s.spanId)),
       )
       .sort((a, b) => a.ts - b.ts);
+    // A link describes the caller, not ownership of any other span or settlement.
+    const traceIds = unique(rows.map((s) => s.traceId));
+    const linkedSubmissions = [];
+    let nested = false;
+    for (const s of rows) {
+      if (!s.callerSpan || !s.callerTrace || !s.session || !s.submission || !s.conversation)
+        continue;
+      const caller = callers.get(s.callerTrace + "|" + s.callerSpan);
+      if (caller?.name !== "pi.durable.phase" || !caller.tool || caller.session !== s.session)
+        continue;
+      // Even when the outer admission was not sampled, a caller in this envelope
+      // prevents attributing the whole trace to the nested submission.
+      if (traceIds.includes(caller.traceId)) nested = true;
+      else if (options.conversationId != null || options.submissionId != null) continue;
+      linkedSubmissions.push({
+        submissionId: s.submission,
+        conversationId: s.conversation,
+        callerTraceId: caller.traceId,
+        tool: caller.tool,
+        taskId: caller.task,
+      });
+    }
     const settlements = rows.flatMap((s) => s.settlements);
     const submissions = unique([...rows, ...settlements].map((x) => x.submission));
     const conversations = unique([...rows, ...settlements].map((x) => x.conversation));
@@ -174,6 +233,7 @@ export function reconstructTurns(spans, options = {}) {
     const answers = unique(settlements.map((x) => x.answer));
     const statuses = unique(settlements.map((x) => x.status));
     const ambiguous =
+      nested ||
       [submissions, conversations, sessions, answers, statuses].some(
         (values) => values.length > 1,
       ) ||
@@ -191,9 +251,11 @@ export function reconstructTurns(spans, options = {}) {
       tools = new Map(),
       anomalies = [];
     let cost = 0,
+      priced = 0,
       estimated = 0,
       missing = 0,
       modelCalls = 0,
+      unattributedModelCalls = 0,
       inputTokens = 0,
       cacheReadTokens = 0,
       cacheWriteTokens = 0,
@@ -203,9 +265,12 @@ export function reconstructTurns(spans, options = {}) {
       const { ts, durationMs } = s;
       if (s.model) {
         const step = { ...s.model };
-        if (!step.unattributed) modelCalls++;
-        if (step.costUsd === null) {
-          const estimate = options.estimateCost?.(step);
+        if (step.unattributed) unattributedModelCalls++;
+        else modelCalls++;
+        if (step.costUsd !== null) priced++;
+        else {
+          const estimate =
+            !step.unattributed && step.totalTokens > 0 ? options.estimateCost?.(step) : undefined;
           if (Number.isFinite(estimate) && estimate >= 0) {
             step.costUsd = money(estimate);
             step.costEstimated = true;
@@ -222,21 +287,26 @@ export function reconstructTurns(spans, options = {}) {
           anomalies.push({
             ts,
             kind: "model_error",
+            category: s.category,
             model: step.provider + ":" + step.model,
             durationMs,
           });
         steps.push(step);
+      } else if (s.name === "pi.durable.submit" && s.error) {
+        anomalies.push({ ts, kind: "submit_fault", category: s.category, durationMs });
       } else if (s.name === "pi.durable.phase") {
         if (s.error)
           anomalies.push({
             ts,
+            category: s.category,
             kind: s.tool ? "tool_fault" : "phase_fault",
             tool: s.tool ?? "phase",
             durationMs,
           });
         if (!s.tool) continue;
         // A single Pi task may park, resume and finish across multiple phases.
-        const key = s.task ?? s.call;
+        const identity = s.task ?? s.call;
+        const key = identity == null ? null : JSON.stringify([s.session, s.tool, identity]);
         const prior = key != null ? tools.get(key) : null;
         if (prior) {
           prior.durationMs += durationMs;
@@ -267,7 +337,7 @@ export function reconstructTurns(spans, options = {}) {
     let prev = 0;
     for (const step of steps)
       if (step.kind === "model") {
-        if (prev > 20000 && step.cacheRead < prev * 0.6 && step.inTok > 10000)
+        if (!ambiguous && prev > 20000 && step.cacheRead < prev * 0.6 && step.inTok > 10000)
           anomalies.push({ ts: step.ts, kind: "prompt_cache_drop" });
         prev = step.cacheRead;
       }
@@ -288,7 +358,7 @@ export function reconstructTurns(spans, options = {}) {
       );
     runs.push({
       traceId,
-      traceIds: unique(rows.map((s) => s.traceId)),
+      traceIds,
       submissionId,
       conversationId,
       settlementStatus,
@@ -305,20 +375,21 @@ export function reconstructTurns(spans, options = {}) {
       lastTs,
       durationMs: lastTs - firstTs,
       spans: rows.length,
+      linkedSubmissions: linkedSubmissions.slice(0, 8),
+      linkedSubmissionsTruncated: linkedSubmissions.length > 8,
       steps,
       anomalies,
       modelCalls,
+      unattributedModelCalls,
       toolCalls: steps.filter((x) => x.kind === "tool").length,
       inputTokens,
       cacheReadTokens,
       cacheWriteTokens,
       outputTokens,
       totalTokens,
-      cacheHitRatePct:
-        inputTokens + cacheReadTokens
-          ? Number(((cacheReadTokens * 100) / (inputTokens + cacheReadTokens)).toFixed(1))
-          : 0,
+      ...cacheMetrics(inputTokens, cacheReadTokens, cacheWriteTokens),
       costTotalUsd: money(cost),
+      pricedCalls: priced,
       estimatedCalls: estimated,
       unpricedCalls: missing,
     });

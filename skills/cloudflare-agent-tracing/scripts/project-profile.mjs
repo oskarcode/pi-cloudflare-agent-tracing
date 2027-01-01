@@ -16,6 +16,7 @@ const EXCLUDED_DIRECTORIES = new Set([
   "vendor",
   "test",
   "tests",
+  "benchmarks",
   "__tests__",
 ]);
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mts", ".mjs"]);

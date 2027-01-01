@@ -1,3 +1,14 @@
+export { investigateWindow, investigationDetails } from "./investigation.js";
+export const FAILURE_TYPES: readonly [
+  "resource_not_found",
+  "invalid_request",
+  "edit_failed",
+  "deployment_failed",
+  "provider_error",
+  "task_failed",
+  "task_orphaned",
+  "task_faulted",
+];
 export interface ModelStep {
   kind: "model";
   ts: number;
@@ -28,6 +39,14 @@ export interface ToolStep {
   outcome?: string;
   revision?: string;
 }
+export function cacheMetrics(
+  input: number,
+  cacheRead: number,
+  cacheWrite: number,
+): {
+  cacheHitRatePct: number;
+  cacheReadSharePct: number;
+};
 export interface TraceRun {
   traceId: string;
   traceIds: string[];
@@ -47,9 +66,25 @@ export interface TraceRun {
   lastTs: number;
   durationMs: number;
   spans: number;
+  linkedSubmissions: {
+    submissionId: number;
+    conversationId: number;
+    callerTraceId: string;
+    tool: string;
+    taskId: number | null;
+  }[];
+  linkedSubmissionsTruncated: boolean;
   steps: (ModelStep | ToolStep)[];
-  anomalies: { ts: number; kind: string; model?: string; tool?: string; durationMs?: number }[];
+  anomalies: {
+    ts: number;
+    kind: string;
+    category?: (typeof FAILURE_TYPES)[number];
+    model?: string;
+    tool?: string;
+    durationMs?: number;
+  }[];
   modelCalls: number;
+  unattributedModelCalls: number;
   toolCalls: number;
   inputTokens: number;
   cacheReadTokens: number;
@@ -57,7 +92,9 @@ export interface TraceRun {
   outputTokens: number;
   totalTokens: number;
   cacheHitRatePct: number;
+  cacheReadSharePct: number;
   costTotalUsd: number;
+  pricedCalls: number;
   estimatedCalls: number;
   unpricedCalls: number;
 }
@@ -65,6 +102,8 @@ export interface Finding {
   rule: string;
   classification: "candidate" | "observed";
   occurrences: number;
+  scope: "root" | "turn";
+  affectedRoots: number;
   affectedTurns: number;
   evidenceRefs: string[];
 }
@@ -81,6 +120,16 @@ export interface Evaluation {
     meanToolCalls: number | null;
     meanModelCalls: number | null;
     meanCostUsd: number | null;
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+    totalTokens: number;
+    cacheHitRatePct: number;
+    cacheReadSharePct: number;
+    costTotalUsd: number | null;
+    pricedCalls: number;
+    unattributedModelCalls: number;
     estimatedCalls: number;
     unpricedCalls: number;
   };

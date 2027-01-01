@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  cacheMetrics,
   normalizeEvidence,
   reconstructTurns,
   evaluateRuns,
@@ -234,4 +235,196 @@ test("don't join across scope or count replays over compaction boundaries as reu
     ).findings,
     [],
   );
+});
+
+test("Workers AI IDs survive only in model fields", () => {
+  const name = "@cf/meta/llama-3.1-8b-instruct-fast";
+  const [run] = build([submit, { ...model, model: { id: name }, provider: name }, done]);
+  assert.equal(run.steps[0].model, name);
+  assert.equal(run.steps[0].provider, "unknown");
+  assert.equal(run.coverage, "complete");
+  for (const value of [
+    "user@example.com",
+    "@cf/a/b@x",
+    "@cf/a",
+    "@cf/a/b/c",
+    "@cf/a/" + "b".repeat(160),
+  ]) {
+    const [r] = build([submit, { ...model, model: value, provider: "worker" }, done]);
+    assert.equal(r.steps[0].model, "unknown");
+    assert.equal(r.coverage, "partial");
+  }
+});
+
+test("single faults are visible even without repeats or a completed answer", () => {
+  for (const [span, rule] of [
+    [{ ...submit, submission: undefined, error: { name: "PRIVATE" } }, "execution.submit-fault"],
+    [{ ...phase, outcome: "faulted" }, "execution.phase-fault"],
+    [{ ...tool, outcome: "faulted" }, "execution.tool-fault"],
+    [{ ...model, stop: "error" }, "execution.model-error"],
+  ]) {
+    const report = evaluateRuns(build([span]));
+    assert.deepEqual(
+      report.findings.map((f) => f.rule),
+      [rule],
+    );
+    assert.equal(report.findings[0].occurrences, 1);
+    assert.equal(report.metrics.unknown, 1);
+    assert.ok(!JSON.stringify(report).includes("PRIVATE"));
+  }
+});
+
+test("slow tool defaults to >3s; explicit local uses >300ms", () => {
+  for (const [kind, threshold] of [
+    [undefined, 3000],
+    ["remote", 3000],
+    ["local", 300],
+  ]) {
+    for (const offset of [0, 1]) {
+      const runs = build([submit, model, { ...tool, durationMS: threshold + offset }, done]);
+      const report = evaluateRuns(runs, kind ? { toolKinds: { read: kind } } : {});
+      assert.equal(
+        report.findings.some((f) => f.rule === "performance.slow-tool"),
+        !!offset,
+      );
+    }
+  }
+});
+
+test("ambiguous faults and latency stay at the root; no turn behavior or settlement inferred", () => {
+  const fault = { ...tool, durationMS: 4000, outcome: "faulted" };
+  const [run] = build([
+    submit,
+    model,
+    fault,
+    { ...submit, submission: { id: 9 } },
+    { ...model, durationMS: 18000, stop: "error" },
+    { ...fault, task: { id: 8 } },
+    done,
+  ]);
+  const report = evaluateRuns([run]);
+  assert.equal(run.outcome, "unknown");
+  assert.equal(report.coverage.partial, 1);
+  assert.deepEqual(
+    report.findings.map((f) => f.rule),
+    [
+      "execution.ambiguous",
+      "execution.model-error",
+      "execution.tool-fault",
+      "performance.slow-model",
+      "performance.slow-tool",
+    ],
+  );
+  for (const f of report.findings) {
+    assert.equal(f.scope, "root");
+    assert.equal(f.affectedRoots, 1);
+    assert.equal(f.affectedTurns, 0);
+    assert.deepEqual(f.evidenceRefs, ["a"]);
+  }
+  assert.equal(report.findings.find((f) => f.rule === "execution.tool-fault").occurrences, 2);
+});
+
+test("unset terminal model evidence is partial and visible, not a failure or proven answer", () => {
+  const missing = { name: "pi.ai.request", durationMS: 25000 };
+  const [r] = reconstructTurns(
+    normalizeEvidence([
+      { timestamp: 0, source: { traceId: "a", ...missing }, $metadata: { spanStatus: "unset" } },
+    ]),
+    { estimateCost: () => 0 },
+  );
+  const report = evaluateRuns([r]);
+  assert.equal(r.coverage, "partial");
+  assert.equal(r.modelCalls, 0);
+  assert.equal(r.outcome, "unknown");
+  assert.equal(report.metrics.unattributedModelCalls, 1);
+  assert.equal(report.metrics.costTotalUsd, null);
+  assert.deepEqual(
+    report.findings.map((f) => f.rule),
+    ["execution.missing-model-attribution", "performance.slow-model"],
+  );
+  const [partial] = build([submit, model, { ...missing, model: "unset" }, done]);
+  assert.equal(partial.coverage, "partial");
+  assert.equal(partial.outcome, "completed");
+  assert.equal(partial.unattributedModelCalls, 1);
+  assert.ok(
+    !evaluateRuns([partial]).findings.some((f) => f.rule === "execution.answer-after-fault"),
+  );
+});
+
+test("evaluation totals use sampled token counts, both cache denominators and explicit cost provenance", () => {
+  assert.deepEqual(cacheMetrics(0, 0, 0), { cacheHitRatePct: 0, cacheReadSharePct: 0 });
+  const runs = build(
+    [
+      submit,
+      { ...model, usage: { input: 10, cache_read: 30, cache_write: 20, output: 1 } },
+      done,
+      { ...model, traceId: "b", usage: { input: 20, output: 3 }, cost: undefined },
+      { ...model, traceId: "b", model: "other", usage: { output: 2 }, cost: undefined },
+    ],
+    { estimateCost: (s) => (s.model === "test" ? 0.02 : undefined) },
+  );
+  const turn = runs.find((r) => r.admitted);
+  assert.equal(turn.cacheHitRatePct, 75);
+  assert.equal(turn.cacheReadSharePct, 50);
+  const m = evaluateRuns(runs).metrics;
+  assert.deepEqual(
+    [m.inputTokens, m.outputTokens, m.cacheReadTokens, m.cacheWriteTokens, m.totalTokens],
+    [30, 6, 30, 20, 86],
+  );
+  assert.equal(m.cacheHitRatePct, 50);
+  assert.equal(m.cacheReadSharePct, 37.5);
+  assert.deepEqual([m.pricedCalls, m.estimatedCalls, m.unpricedCalls], [1, 1, 1]);
+  assert.equal(m.costTotalUsd, 0.02);
+  assert.equal(m.meanCostUsd, 0);
+});
+
+test("only explicit input/continue caller links to a unique same-session tool describe nested submissions", () => {
+  const session = { durable_object: { id: "one" } };
+  const caller = { ...tool, cloudflare: session, spanId: "s" };
+  const child = {
+    ...submit,
+    cloudflare: session,
+    submission: { type: "input", id: 9 },
+    conversation: { id: 2 },
+    link: [{ trace_id: "a", span_id: "s" }],
+  };
+  const [run] = build([submit, caller, child, done]);
+  assert.equal(run.ambiguous, true);
+  assert.equal(run.settlementStatus, null);
+  assert.deepEqual(run.linkedSubmissions, [
+    { submissionId: 9, conversationId: 2, callerTraceId: "a", tool: "read", taskId: 7 },
+  ]);
+  for (const other of [
+    { ...child, cloudflare: undefined },
+    { ...child, link: undefined },
+    { ...child, submission: { type: "write", id: 9 } },
+    { ...child, cloudflare: { durable_object: { id: "two" } } },
+    { ...child, link: [{ trace_id: "b", span_id: "s" }] },
+  ]) {
+    assert.deepEqual(build([caller, other])[0].linkedSubmissions, []);
+  }
+  const [missingOuter] = build([
+    caller,
+    child,
+    model,
+    { ...done, settlement: { ...done.settlement, submission_id: 9 } },
+  ]);
+  assert.equal(missingOuter.ambiguous, true);
+  assert.equal(missingOuter.coverage, "partial");
+  assert.equal(missingOuter.answerEntryId, null);
+  assert.deepEqual(build([caller, caller, child])[0].linkedSubmissions, []);
+  const separate = build([caller, { ...child, traceId: "b" }]);
+  assert.equal(separate.length, 2);
+  assert.equal(separate.find((r) => r.traceId === "b").linkedSubmissions.length, 1);
+  const [scoped] = build([caller, { ...child, traceId: "b" }], { conversationId: 2 });
+  assert.deepEqual(scoped.linkedSubmissions, []);
+  const [many] = build([
+    caller,
+    ...Array.from({ length: 9 }, (_, i) => ({
+      ...child,
+      submission: { type: "continue", id: i + 1 },
+    })),
+  ]);
+  assert.equal(many.linkedSubmissions.length, 8);
+  assert.equal(many.linkedSubmissionsTruncated, true);
 });

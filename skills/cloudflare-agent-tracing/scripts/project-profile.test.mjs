@@ -43,6 +43,11 @@ test("profiles a JSONC Pi Durable Worker without project-specific paths", async 
       `await Harness.open(storage, { ...options, telemetry: tracing }, context);`,
     );
 
+    await mkdir(join(root, "app", "benchmarks"));
+    await writeFile(
+      join(root, "app", "benchmarks", "turn.mjs"),
+      "await Harness.open(memory, faux);",
+    );
     const profile = await profileProject({ cwd: join(root, "app") });
     assert.equal(profile.worker, "portable-worker");
     assert.equal(profile.pi.durable, "1.5.2");

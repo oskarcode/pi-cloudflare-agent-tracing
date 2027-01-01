@@ -4,7 +4,7 @@ description: Investigate instrumented Pi Durable applications on Cloudflare usin
 compatibility: Requires Node.js 22+, the pi-cloudflare-agent-tracing runtime dependency wired into every production Harness.open(), Workers tracing enabled, and Cloudflare available through the official MCP.
 metadata:
   author: oskarcode
-  version: "0.6.0"
+  version: "0.7.0"
 ---
 
 # Cloudflare agent tracing
@@ -29,7 +29,7 @@ Use the narrowest scope supported by exact identifiers. A Worker plus time range
 
 1. Run `node <skill-directory>/scripts/project-profile.mjs --cwd <project-directory>`.
 2. If the profiler reports multiple Wrangler configurations, select the relevant one from the user's target or ask one focused question. Re-run with `--config <path>` when needed.
-3. Require `instrumentation.ready: true`. This means the application depends on `pi-cloudflare-agent-tracing`, Workers observability and traces are enabled, and every discovered production `Harness.open()` passes `telemetry`.
+3. Require `instrumentation.ready: true`. The source heuristic skips tests and `benchmarks/`; verify the selected production entrypoint. This means the application depends on `pi-cloudflare-agent-tracing`, Workers observability and traces are enabled, and every discovered production `Harness.open()` passes `telemetry`.
 4. If instrumentation is not ready, stop before production analysis. Report the missing requirements and point to the package's required Worker setup. Platform-only traces are not a substitute for Pi telemetry.
 5. Read only the selected Wrangler configuration, relevant composition root, and installed Pi versions as needed.
 6. Use the Cloudflare MCP namespace. Read its namespace instructions before querying unfamiliar tools.
@@ -59,6 +59,8 @@ Cloudflare Agent Traces may not classify vendor-neutral Pi custom spans. After t
 4. After discovering an exact trace or submission, make at most one narrow follow-up query for supporting Worker, Durable Object, or binding evidence. Normalize locally rather than repeating the service-window query.
 5. Record query statistics when returned. If rows or bytes scanned are unexpectedly high, narrow by trace, span name, deployment, submission, or a smaller interval instead of increasing the limit.
 6. Separate interactive request and Pi execution spans from alarms, scheduled work, notification delivery, catalog RPC, and maintenance before calculating service latency or failure rates.
+
+For broad windows use the evaluation export's `investigateWindow` with an authorized read-only page callback when available. At most seven queries, half-open time slices, no overlapping parent totals. Report the retained intervals and any remaining caps. Report `cacheReadSharePct` (writes included in denominator) separately from the legacy hit rate. Attribute a nested submission only from an explicit same-object caller link. Do not add nested model and tool time to infer wall time.
 
 Treat these POST requests as read-only evidence retrieval. Do not create or update saved queries. Never return source objects wholesale. Apply a strict allowlist and discard all fields containing `header`, `cookie`, `authorization`, `jwt`, `message`, `prompt`, `completion`, `argument`, `result`, `content`, `attachment`, `email`, or `token` unless the field is an explicitly safe numeric usage count.
 
